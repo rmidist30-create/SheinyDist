@@ -1,0 +1,14 @@
+{
+  "name": "sheinydist",
+  "private": true,
+  "version": "0.1.0",
+  "workspaces": [
+    "apps/*",
+    "packages/*"
+  ],
+  "scripts": {
+    "admin:dev": "npm run dev --workspace @sheinydist/admin",
+    "admin:build": "npm run build --workspace @sheinydist/admin",
+    "mobile:start": "npm run start --workspace @sheinydist/mobile"
+  }
+}
