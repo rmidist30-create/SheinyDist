@@ -1,0 +1,16 @@
+{
+  "expo": {
+    "name": "SheinyDist",
+    "slug": "sheinydist",
+    "version": "0.1.0",
+    "orientation": "portrait",
+    "userInterfaceStyle": "light",
+    "ios": {
+      "supportsTablet": true,
+      "bundleIdentifier": "ma.sheinydist.app"
+    },
+    "android": {
+      "package": "ma.sheinydist.app"
+    }
+  }
+}
