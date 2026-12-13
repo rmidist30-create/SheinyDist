@@ -1,0 +1,12 @@
+import { useEffect, useState } from "react";
+import { supabase } from "./lib/supabase";
+export default function App() {
+ const [email,setEmail]=useState(""); const [password,setPassword]=useState(""); const [user,setUser]=useState<any>(null); const [role,setRole]=useState(""); const [total,setTotal]=useState<number|null>(null); const [error,setError]=useState("");
+ useEffect(()=>{supabase.auth.getSession().then(({data})=>setUser(data.session?.user??null)); const {data}=supabase.auth.onAuthStateChange((_e,s)=>setUser(s?.user??null)); return ()=>data.subscription.unsubscribe();},[]);
+ useEffect(()=>{if(!user){setRole("");return;} supabase.from("profiles").select("role").eq("id",user.id).single().then(({data,error})=>{if(error)setError(error.message);else setRole(data?.role??"");});},[user]);
+ useEffect(()=>{if(role!=="admin")return;supabase.from("shipments").select("*",{count:"exact",head:true}).then(({count,error})=>{if(error)setError(error.message);else setTotal(count??0);});},[role]);
+ const login=async(e:React.FormEvent)=>{e.preventDefault();setError("");const {error}=await supabase.auth.signInWithPassword({email,password});if(error)setError(error.message);};
+ if(!user)return <main className="login"><form className="panel" onSubmit={login}><h1>SheinyDist</h1><p>Administration</p><label>E-mail<input type="email" required value={email} onChange={e=>setEmail(e.target.value)}/></label><label>Mot de passe<input type="password" required value={password} onChange={e=>setPassword(e.target.value)}/></label><button>Se connecter</button>{error&&<p className="error">{error}</p>}</form></main>;
+ if(role!=="admin")return <main className="login"><section className="panel"><h2>Accès réservé</h2><p>Ce compte ne possède pas le rôle administrateur.</p><button onClick={()=>supabase.auth.signOut()}>Se déconnecter</button></section></main>;
+ return <main className="dashboard"><header><div><h1>SheinyDist</h1><p>Tableau de bord administrateur</p></div><button className="secondary" onClick={()=>supabase.auth.signOut()}>Déconnexion</button></header><h2>Vue d’ensemble</h2><section className="stats"><article><span>Colis enregistrés</span><strong>{total??"—"}</strong></article><article><span>Gestion des livreurs</span><strong>À venir</strong></article><article><span>Tournées</span><strong>À venir</strong></article></section>{error&&<p className="error">{error}</p>}<p className="muted">Les modules opérationnels seront développés par étapes.</p></main>;
+}
