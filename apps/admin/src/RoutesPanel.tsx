@@ -98,7 +98,7 @@ export default function RoutesPanel({adminId}:{adminId:string}){
   setPlanning(true);setError("");
   try{
    const {data:route,error:routeError}=await supabase.from("delivery_routes").insert({
-    courier_id:courierId,name:routeName.trim()||"Tournée du jour",route_date:new Date().toISOString().slice(0,10),
+    courier_id:courierId,name:routeName.trim()||"Tournée du jour",route_date:(()=>{const d=new Date();return [d.getFullYear(),String(d.getMonth()+1).padStart(2,"0"),String(d.getDate()).padStart(2,"0")].join("-");})(),
     status:"planned",start_address:startAddress.trim(),distance_meters:Math.round(preview.distance),
     duration_seconds:Math.round(preview.duration),created_by:adminId
    }).select("id").single();
@@ -111,7 +111,10 @@ export default function RoutesPanel({adminId}:{adminId:string}){
    if(stopError){await supabase.from("delivery_routes").delete().eq("id",route.id);throw stopError;}
    for(const pickupId of selectedPickups){
     const pickup=pickups.find(p=>p.id===pickupId);
-    if(pickup?.status==="pending")await supabase.from("pickup_requests").update({status:"accepted",updated_at:new Date().toISOString()}).eq("id",pickupId);
+    if(pickup?.status==="pending"){
+     const {error:pickupError}=await supabase.from("pickup_requests").update({status:"accepted",updated_at:new Date().toISOString()}).eq("id",pickupId);
+     if(pickupError){await supabase.from("delivery_routes").delete().eq("id",route.id);throw pickupError;}
+    }
    }
    setPreview(null);setSelected([]);setSelectedPickups([]);await load();
   }catch(e:any){setError(e?.message??"Impossible d'enregistrer la tournée.");}
