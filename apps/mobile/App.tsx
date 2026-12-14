@@ -1,5 +1,7 @@
 import React, { useCallback, useEffect, useState } from "react";
-import { ActivityIndicator, Alert, Image, Linking, PanResponder, Pressable, SafeAreaView, ScrollView, StyleSheet, Text, TextInput, View } from "react-native";
+import { ActivityIndicator, Alert, Image, Linking, PanResponder, Platform, Pressable, SafeAreaView, ScrollView, StyleSheet, Text, TextInput, View } from "react-native";
+import * as Notifications from "expo-notifications";
+import Constants from "expo-constants";
 import Svg, { Path } from "react-native-svg";
 import * as ImagePicker from "expo-image-picker";
 import { CameraView, useCameraPermissions } from "expo-camera";
@@ -24,6 +26,14 @@ const statuses: Record<string,string> = {
   at_depot:"Au dépôt", out_for_delivery:"En livraison", delivered:"Livré",
   delivery_failed:"Échec de livraison", returned:"Retourné", cancelled:"Annulé"
 };
+Notifications.setNotificationHandler({
+  handleNotification: async () => ({
+    shouldPlaySound: true,
+    shouldSetBadge: true,
+    shouldShowBanner: true,
+    shouldShowList: true,
+  }),
+});
 const esc=(v:unknown)=>String(v??"—").replace(/[&<>"']/g,c=>({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"}[c]??c));
 
 
@@ -69,6 +79,7 @@ export default function App() {
   const [shipments,setShipments]=useState<Shipment[]>([]);
   const [notifications,setNotifications]=useState<AppNotification[]>([]);
   const [notificationsBusy,setNotificationsBusy]=useState(false);
+  const [expoPushToken,setExpoPushToken]=useState<string|null>(null);
   const [courierRoutes,setCourierRoutes]=useState<CourierRoute[]>([]);
   const [courierRouteStops,setCourierRouteStops]=useState<CourierRouteStop[]>([]);
   const [refreshing,setRefreshing]=useState(false);
@@ -267,6 +278,51 @@ export default function App() {
     }finally{setProofBusy(false);}
   };
 
+  const registerDeviceForPush=useCallback(async()=>{
+    if(!session?.user?.id)return;
+    const projectId=Constants.easConfig?.projectId ?? Constants.expoConfig?.extra?.eas?.projectId;
+    if(!projectId){
+      console.info("SheinyDist push: configurez le projectId EAS pour activer les alertes téléphone.");
+      return;
+    }
+    try{
+      if(Platform.OS==="android"){
+        await Notifications.setNotificationChannelAsync("default",{
+          name:"Notifications SheinyDist",
+          importance:Notifications.AndroidImportance.MAX,
+          vibrationPattern:[0,250,250,250],
+          lightColor:"#16794b",
+        });
+      }
+      const current=await Notifications.getPermissionsAsync();
+      let status=current.status;
+      if(status!=="granted"){
+        const requested=await Notifications.requestPermissionsAsync();
+        status=requested.status;
+      }
+      if(status!=="granted")return;
+      const token=(await Notifications.getExpoPushTokenAsync({projectId})).data;
+      const {error}=await supabase.from("device_push_tokens").upsert({
+        user_id:session.user.id,
+        expo_push_token:token,
+        platform:Platform.OS==="ios"?"ios":"android",
+        updated_at:new Date().toISOString(),
+      },{onConflict:"expo_push_token"});
+      if(error)throw error;
+      setExpoPushToken(token);
+    }catch(error:any){
+      console.warn("SheinyDist push registration:",error?.message??error);
+    }
+  },[session]);
+  const handleSignOut=async()=>{
+    if(session?.user?.id&&expoPushToken){
+      await supabase.from("device_push_tokens").delete()
+        .eq("user_id",session.user.id).eq("expo_push_token",expoPushToken);
+    }
+    setExpoPushToken(null);
+    await supabase.auth.signOut();
+  };
+
   const loadNotifications=useCallback(async()=>{
     if(!session?.user?.id){setNotifications([]);return;}
     setNotificationsBusy(true);
@@ -344,6 +400,8 @@ export default function App() {
   };
 
   useEffect(()=>{void loadNotifications();},[loadNotifications]);
+  useEffect(()=>{void registerDeviceForPush();},[registerDeviceForPush]);
+  useEffect(()=>{const sub=Notifications.addNotificationReceivedListener(()=>{void loadNotifications();});return()=>sub.remove();},[loadNotifications]);
   useEffect(()=>{void loadNotifications();},[loadNotifications]);
   useEffect(()=>{void loadShipments();},[loadShipments]);
   useEffect(()=>{void loadCourierRoutes();},[loadCourierRoutes]);
@@ -391,7 +449,7 @@ export default function App() {
       <Pressable onPress={signup}><Text style={s.link}>Créer un compte client</Text></Pressable>
     </View> : <View style={s.app}>
       <View style={s.top}><View><Text style={s.brandLeft}>SheinyDist</Text><Text style={s.sub}>{role==="courier"?"Espace livreur":role==="customer"?"Espace client":"Application"}</Text></View>
-      <Pressable onPress={()=>supabase.auth.signOut()}><Text style={s.link}>Déconnexion</Text></Pressable></View>
+      <Pressable onPress={()=>void handleSignOut()}><Text style={s.link}>Déconnexion</Text></Pressable></View>
       <View style={s.notificationCard}>
         <View style={s.headingRow}><Text style={s.heading}>Notifications ({notifications.filter(item=>!item.read_at).length})</Text><Pressable onPress={()=>void loadNotifications()}><Text style={s.link}>{notificationsBusy?"Actualisation…":"Actualiser"}</Text></Pressable></View>
         {notifications.length===0?<Text style={s.empty}>Aucune notification pour le moment.</Text>:notifications.slice(0,5).map(item=><View key={item.id} style={s.notificationItem}>
