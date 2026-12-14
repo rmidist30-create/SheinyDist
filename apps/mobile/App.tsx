@@ -65,7 +65,6 @@ export default function App() {
   const [role, setRole] = useState("customer");
   const [loading, setLoading] = useState(true);
   const [shipments,setShipments]=useState<Shipment[]>([]);
-  const [routeStops,setRouteStops]=useState<Record<string,{position:number;routeName:string;routeId:string;routeStart:string;status:string}>>({});
   const [courierRoutes,setCourierRoutes]=useState<CourierRoute[]>([]);
   const [courierRouteStops,setCourierRouteStops]=useState<CourierRouteStop[]>([]);
   const [refreshing,setRefreshing]=useState(false);
@@ -201,26 +200,13 @@ export default function App() {
         note:`Livré à ${proofRecipient.trim()} — preuve photo et signature enregistrées.${proofNote.trim()?" "+proofNote.trim():""}`,
         location_text:proofGps?`${proofGps.latitude}, ${proofGps.longitude}`:null
       });
-      const warnings:string[]=[];
-      if(eventInsert.error)warnings.push("L'historique n'a pas été ajouté : "+eventInsert.error.message);
-      const stopResult=await supabase.from("delivery_route_stops").select("id,route_id").eq("shipment_id",proofShipment.id).eq("status","pending").order("created_at",{ascending:false}).limit(1).maybeSingle();
-      if(stopResult.error)warnings.push("La progression de la tournée n'a pas été actualisée.");
-      else if(stopResult.data){
-        const stopUpdate=await supabase.from("delivery_route_stops").update({status:"completed"}).eq("id",stopResult.data.id);
-        if(stopUpdate.error)warnings.push("L'arrêt livré n'a pas été coché dans la tournée.");
-        else{
-          const routeStopsResult=await supabase.from("delivery_route_stops").select("status").eq("route_id",stopResult.data.route_id);
-          if(routeStopsResult.error)warnings.push("Le statut global de la tournée n'a pas été actualisé.");
-          else{
-            const allDone=(routeStopsResult.data??[]).every((row:any)=>row.status==="completed"||row.status==="skipped");
-            const routeUpdate=await supabase.from("delivery_routes").update({status:allDone?"completed":"in_progress"}).eq("id",stopResult.data.route_id);
-            if(routeUpdate.error)warnings.push("Le statut global de la tournée n'a pas été actualisé.");
-          }
-        }
-      }
-      Alert.alert("Livraison confirmée","La photo, la signature et les informations de livraison ont été enregistrées."+(warnings.length?"\\n\\nAttention : "+warnings.join(" "):""));
-      const deliveryStops=courierRouteStops.filter(stop=>stop.shipment_id===proofShipment.id&&stop.stop_type==="delivery"&&stop.status==="pending");
+      Alert.alert("Livraison confirmée","La photo, la signature et les informations de livraison ont été enregistrées.");      const deliveryStops=courierRouteStops.filter(stop=>stop.shipment_id===proofShipment.id&&stop.stop_type==="delivery"&&stop.status==="pending");
       for(const stop of deliveryStops) await supabase.from("delivery_route_stops").update({status:"completed"}).eq("id",stop.id);
+      for(const routeId of [...new Set(deliveryStops.map(stop=>stop.route_id))]){
+        const {data:remaining}=await supabase.from("delivery_route_stops").select("status").eq("route_id",routeId);
+        if(remaining?.length&&remaining.every((row:any)=>row.status==="completed"||row.status==="skipped"))
+          await supabase.from("delivery_routes").update({status:"completed"}).eq("id",routeId);
+      }
       setProofShipment(null);await loadShipments();await loadCourierRoutes();
     }catch(e:any){
       Alert.alert("Confirmation impossible",e?.message??"Une erreur est survenue. Vérifiez la connexion avant de réessayer.");
@@ -244,19 +230,6 @@ export default function App() {
     const {data,error}=await supabase.from("shipments").select("id,tracking_code,assigned_courier_id,sender_name,sender_phone,pickup_address,recipient_name,recipient_phone,delivery_address,city,description,cod_amount,delivery_fee,status,created_at").eq("assigned_courier_id",session.user.id).order("created_at",{ascending:false});
     if(error) Alert.alert("Chargement impossible",error.message);
     else setShipments((data??[]) as Shipment[]);
-    const routesResult=await supabase.from("delivery_routes").select("id,name,start_address").eq("courier_id",session.user.id).in("status",["planned","in_progress"]);
-    if(routesResult.error){setRouteStops({});}
-    else if((routesResult.data??[]).length){
-      const routeIds=routesResult.data.map((route:any)=>route.id);
-      const stopsResult=await supabase.from("delivery_route_stops").select("route_id,shipment_id,position").in("route_id",routeIds).eq("stop_type","delivery").order("position");
-      if(stopsResult.error)setRouteStops({});
-      else{
-        const names=new Map(routesResult.data.map((route:any)=>[route.id,{name:route.name,start:route.start_address||"Casablanca, Maroc"}]));
-        const mapping:Record<string,{position:number;routeName:string;routeId:string}>={};
-        (stopsResult.data??[]).forEach((stop:any)=>{if(stop.shipment_id)const routeInfo=names.get(stop.route_id) as any;mapping[stop.shipment_id]={position:stop.position,routeName:String(routeInfo?.name||"Tournée"),routeId:stop.route_id,routeStart:String(routeInfo?.start||"Casablanca, Maroc"),status:stop.status};});
-        setRouteStops(mapping);
-      }
-    }else setRouteStops({});
     setRefreshing(false);
   },[session,role]);
 
@@ -306,19 +279,6 @@ export default function App() {
   useEffect(()=>{void loadExpenses();},[loadExpenses]);
   useEffect(()=>{void loadCash();},[loadCash]);
   useEffect(()=>{void loadRemittances();},[loadRemittances]);
-
-  const orderedShipments=[...shipments].sort((a,b)=>(routeStops[a.id]?.position??9999)-(routeStops[b.id]?.position??9999));
-  const openRouteNavigation=async(routeId:string)=>{
-    const routeItems=orderedShipments.filter(item=>routeStops[item.id]?.routeId===routeId&&routeStops[item.id]?.status==="pending");
-    if(!routeItems.length)return;
-    const origin=routeStops[routeItems[0].id].routeStart;
-    const destination=routeItems[routeItems.length-1].delivery_address+", "+routeItems[routeItems.length-1].city;
-    const waypoints=routeItems.slice(1,-1).map(item=>item.delivery_address+", "+item.city).join("|");
-    const url="https://www.google.com/maps/dir/?api=1&origin="+encodeURIComponent(origin)+"&destination="+encodeURIComponent(destination)+(waypoints?"&waypoints="+encodeURIComponent(waypoints):"")+"&travelmode=driving";
-    const routeUpdate=await supabase.from("delivery_routes").update({status:"in_progress"}).eq("id",routeId);
-    if(routeUpdate.error)Alert.alert("Tournée", "Navigation ouverte, mais le statut de la tournée n'a pas été actualisé : "+routeUpdate.error.message);
-    void Linking.openURL(url).catch(()=>Alert.alert("Navigation","Impossible d'ouvrir l'application de navigation."));
-  };
 
   const login = async () => { const { error } = await supabase.auth.signInWithPassword({ email: email.trim(), password }); if (error) Alert.alert("Connexion impossible", error.message); };
   const signup = async () => { const { error } = await supabase.auth.signUp({ email: email.trim(), password }); if (error) Alert.alert("Inscription impossible", error.message); else Alert.alert("Inscription", "Vérifiez votre e-mail si la confirmation est activée."); };
@@ -445,7 +405,7 @@ export default function App() {
         })}
         <View style={s.headingRow}><Text style={s.heading}>Mes colis</Text><Pressable onPress={()=>void loadShipments()}><Text style={s.link}>{refreshing?"Actualisation…":"Actualiser"}</Text></Pressable></View>
         <ScrollView contentContainerStyle={s.list}>
-          {shipments.length===0?<Text style={s.empty}>Aucun colis ne vous est attribué pour le moment.</Text>:orderedShipments.map(item=><View key={item.id} style={s.shipment}>
+          {shipments.length===0?<Text style={s.empty}>Aucun colis ne vous est attribué pour le moment.</Text>:shipments.map(item=><View key={item.id} style={s.shipment}>
             <Text style={s.tracking}>{item.tracking_code}</Text><Text style={s.recipient}>{item.recipient_name}</Text>
             <Text style={s.detail}>{item.recipient_phone} • {item.city}</Text><Text style={s.detail}>{item.delivery_address}</Text>
             <Text style={s.status}>{statuses[item.status]??item.status}</Text>
