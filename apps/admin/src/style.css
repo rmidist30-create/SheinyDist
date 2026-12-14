@@ -76,3 +76,13 @@
 .cash-state.confirmed{background:#e8f6ed;color:#16794b}.cash-state.rejected{background:#fff0ef;color:#b42318}
 .cash-panel td small{display:block;white-space:normal;max-width:180px;color:#647568;margin-top:4px}
 @media(max-width:680px){.cash-panel{padding:16px 12px}.cash-filter{justify-content:stretch}.cash-filter label{width:100%;justify-content:space-between}}
+
+.returns-panel{margin-top:24px}.returns-panel h2{margin:0 0 5px;font-size:22px}
+.return-stats{display:flex;gap:10px;flex-wrap:wrap;margin:14px 0}
+.return-stats span{background:#f3f7f4;border:1px solid #e5ece7;border-radius:20px;padding:7px 12px;font-size:13px;color:#475569}
+.return-stats b{color:#16794b;margin-right:4px}
+.return-state{display:inline-block;border-radius:18px;padding:5px 9px;font-size:12px;font-weight:700;background:#fff4d6;color:#805b12}
+.return-state.accepted,.return-state.inspected{background:#e8f6ed;color:#16794b}
+.return-state.refunded{background:#eaf1ff;color:#2456a6}
+.return-state.rejected{background:#fff0ef;color:#b42318}
+@media(max-width:680px){.returns-panel{padding:16px 12px}}
