@@ -28,6 +28,28 @@ export default function App() {
   const [shipments,setShipments]=useState<Shipment[]>([]);
   const [refreshing,setRefreshing]=useState(false);
   const [pdfBusy,setPdfBusy]=useState<string|null>(null);
+  const [expenseAmount,setExpenseAmount]=useState("");
+  const [expenseCategory,setExpenseCategory]=useState("fuel");
+  const [expenseDescription,setExpenseDescription]=useState("");
+  const [expenseRows,setExpenseRows]=useState<any[]>([]);
+  const [savingExpense,setSavingExpense]=useState(false);
+  const expenseCategories=[["fuel","Carburant"],["maintenance","Entretien"],["toll","Péage"],["parking","Parking"],["phone","Téléphone"],["other","Autre"]];
+  const loadExpenses=useCallback(async()=>{
+    if(!session?.user?.id || role!=="courier") return;
+    const {data,error}=await supabase.from("expenses").select("id,category,amount,expense_date,description,status,rejection_reason").eq("courier_id",session.user.id).order("expense_date",{ascending:false});
+    if(error) Alert.alert("Dépenses",error.message); else setExpenseRows(data??[]);
+  },[session,role]);
+  const submitExpense=async()=>{
+    const amount=Number(expenseAmount.replace(",","."));
+    if(!Number.isFinite(amount)||amount<=0){Alert.alert("Montant invalide","Saisissez un montant supérieur à zéro.");return;}
+    if(!session?.user?.id)return;
+    setSavingExpense(true);
+    const {error}=await supabase.from("expenses").insert({courier_id:session.user.id,category:expenseCategory,amount,currency:"MAD",expense_date:new Date().toISOString().slice(0,10),description:expenseDescription.trim()||null,status:"pending"});
+    if(error) Alert.alert("Enregistrement impossible",error.message);
+    else {setExpenseAmount("");setExpenseDescription("");Alert.alert("Dépense envoyée","Votre dépense est en attente de validation par l'administration.");await loadExpenses();}
+    setSavingExpense(false);
+  };
+
 
   useEffect(() => {
     supabase.auth.getSession().then(({ data }) => { setSession(data.session); setLoading(false); });
@@ -49,6 +71,7 @@ export default function App() {
     setRefreshing(false);
   },[session,role]);
   useEffect(()=>{void loadShipments();},[loadShipments]);
+  useEffect(()=>{void loadExpenses();},[loadExpenses]);
 
   const login = async () => { const { error } = await supabase.auth.signInWithPassword({ email: email.trim(), password }); if (error) Alert.alert("Connexion impossible", error.message); };
   const signup = async () => { const { error } = await supabase.auth.signUp({ email: email.trim(), password }); if (error) Alert.alert("Inscription impossible", error.message); else Alert.alert("Inscription", "Vérifiez votre e-mail si la confirmation est activée."); };
@@ -93,6 +116,23 @@ export default function App() {
       <View style={s.top}><View><Text style={s.brandLeft}>SheinyDist</Text><Text style={s.sub}>Espace livreur</Text></View>
       <Pressable onPress={()=>supabase.auth.signOut()}><Text style={s.link}>Déconnexion</Text></Pressable></View>
       {role==="courier" ? <>
+        <View style={s.card}>
+          <Text style={s.heading}>Déclarer une dépense</Text>
+          <Text style={s.sub}>Chaque demande sera vérifiée par l'administration.</Text>
+          <View style={s.categoryWrap}>{expenseCategories.map(([key,label])=><Pressable key={key} style={[s.categoryChip,expenseCategory===key&&s.categoryChipActive]} onPress={()=>setExpenseCategory(key)}><Text style={[s.categoryText,expenseCategory===key&&s.categoryTextActive]}>{label}</Text></Pressable>)}</View>
+          <TextInput style={s.input} placeholder="Montant en MAD" keyboardType="decimal-pad" value={expenseAmount} onChangeText={setExpenseAmount}/>
+          <TextInput style={s.input} placeholder="Description / précision (facultatif)" value={expenseDescription} onChangeText={setExpenseDescription}/>
+          <Pressable style={s.button} disabled={savingExpense} onPress={()=>void submitExpense()}><Text style={s.buttonText}>{savingExpense?"Envoi…":"Envoyer pour validation"}</Text></Pressable>
+        </View>
+        <View style={s.headingRow}><Text style={s.heading}>Mes dépenses</Text><Pressable onPress={()=>void loadExpenses()}><Text style={s.link}>Actualiser</Text></Pressable></View>
+        <ScrollView style={{maxHeight:220}} contentContainerStyle={s.list}>
+          {expenseRows.length===0?<Text style={s.empty}>Aucune dépense enregistrée.</Text>:expenseRows.map((expense:any)=><View key={expense.id} style={s.expenseItem}>
+            <Text style={s.recipient}>{expenseCategories.find(([key])=>key===expense.category)?.[1]??expense.category} — {Number(expense.amount).toFixed(2)} MAD</Text>
+            <Text style={s.detail}>{expense.expense_date} • {expense.status==="pending"?"En attente":expense.status==="approved"?"Approuvée":"Refusée"}</Text>
+            {!!expense.description&&<Text style={s.detail}>{expense.description}</Text>}
+            {!!expense.rejection_reason&&<Text style={s.expenseRejected}>Motif du refus : {expense.rejection_reason}</Text>}
+          </View>)}
+        </ScrollView>
         <View style={s.headingRow}><Text style={s.heading}>Mes colis</Text><Pressable onPress={()=>void loadShipments()}><Text style={s.link}>{refreshing?"Actualisation…":"Actualiser"}</Text></Pressable></View>
         <ScrollView contentContainerStyle={s.list}>
           {shipments.length===0?<Text style={s.empty}>Aucun colis ne vous est attribué pour le moment.</Text>:shipments.map(item=><View key={item.id} style={s.shipment}>
@@ -117,5 +157,6 @@ const s = StyleSheet.create({
  buttonText:{color:"#fff",fontWeight:"700",textAlign:"center"},link:{color:"#16794b",fontWeight:"700",padding:8},info:{color:"#475569",lineHeight:21},
  list:{gap:12,paddingBottom:30},shipment:{backgroundColor:"#fff",padding:16,borderRadius:14,gap:6},tracking:{fontSize:12,fontWeight:"800",color:"#16794b"},
  recipient:{fontSize:17,fontWeight:"700",color:"#17231d"},detail:{fontSize:13,color:"#475569"},status:{fontSize:12,fontWeight:"700",color:"#16794b",marginTop:4},
+ categoryWrap:{flexDirection:"row",flexWrap:"wrap",gap:7},categoryChip:{borderWidth:1,borderColor:"#d7e2da",borderRadius:18,paddingVertical:7,paddingHorizontal:10},categoryChipActive:{backgroundColor:"#e8f6ed",borderColor:"#16794b"},categoryText:{fontSize:12,color:"#475569",fontWeight:"600"},categoryTextActive:{color:"#16794b"},expenseItem:{backgroundColor:"#fff",padding:13,borderRadius:12,gap:4},expenseRejected:{fontSize:12,color:"#b42318"},
  empty:{color:"#647568",textAlign:"center",padding:30}
 });
