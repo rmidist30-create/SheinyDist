@@ -88,6 +88,10 @@ export default function App() {
   const [trackingShipment,setTrackingShipment]=useState<Shipment|null>(null);
   const [trackingEvents,setTrackingEvents]=useState<any[]>([]);
   const [trackingBusy,setTrackingBusy]=useState(false);
+  const [customerReturns,setCustomerReturns]=useState<any[]>([]);
+  const [returnReason,setReturnReason]=useState("damaged");
+  const [returnDescription,setReturnDescription]=useState("");
+  const [returnBusy,setReturnBusy]=useState(false);
   const [cameraPermission,requestCameraPermission]=useCameraPermissions();
 
 
@@ -175,7 +179,26 @@ export default function App() {
       if(eventError)Alert.alert("Historique",eventError.message);
       else setTrackingEvents(events??[]);
     }
+    if(data){
+      const {data:returns,error:returnError}=await supabase.from("shipment_returns").select("id,reason,description,status,rejection_reason,requested_at").eq("shipment_id",data.id).order("requested_at",{ascending:false});
+      if(returnError)Alert.alert("Demandes de retour",returnError.message);
+      else setCustomerReturns(returns??[]);
+    }
     setTrackingBusy(false);
+  };
+
+  const submitCustomerReturn=async()=>{
+    if(!trackingShipment||!session?.user?.id)return;
+    const existing=customerReturns.find(item=>!["refunded","rejected"].includes(item.status));
+    if(existing){Alert.alert("Demande déjà enregistrée","Une demande de retour est déjà en cours pour ce colis.");return;}
+    setReturnBusy(true);
+    const {data,error}=await supabase.from("shipment_returns").insert({
+      shipment_id:trackingShipment.id,customer_id:session.user.id,reason:returnReason,
+      description:returnDescription.trim()||null,status:"requested"
+    }).select("id,reason,description,status,rejection_reason,requested_at").single();
+    if(error)Alert.alert("Retour impossible",error.message);
+    else{setCustomerReturns(rows=>[data,...rows]);setReturnDescription("");Alert.alert("Demande envoyée","Votre demande de retour a été transmise à SheinyDist.");}
+    setReturnBusy(false);
   };
 
   const openDeliveryProof=(shipment:Shipment)=>{
@@ -436,6 +459,22 @@ export default function App() {
             <Text style={s.detail}>{new Date(event.created_at).toLocaleString("fr-FR")}</Text>
             {!!event.note&&<Text style={s.detail}>{event.note}</Text>}
           </View>)}
+          <Text style={s.subheading}>Mes demandes de retour</Text>
+          {customerReturns.length===0?<Text style={s.detail}>Aucune demande de retour pour ce colis.</Text>:customerReturns.map(item=><View key={item.id} style={s.expenseItem}>
+            <Text style={s.recipient}>{({damaged:"Produit endommagé",wrong_item:"Mauvais produit",missing_item:"Article manquant",expired:"Produit expiré",not_as_described:"Non conforme",customer_error:"Erreur de commande",changed_mind:"Changement d'avis",product_reaction:"Réaction / problème produit",other:"Autre"} as Record<string,string>)[item.reason]??item.reason}</Text>
+            <Text style={s.status}>{({requested:"Demandé",accepted:"Accepté",pickup_scheduled:"Enlèvement programmé",picked_up:"Récupéré",received:"Reçu à l'entrepôt",inspected:"Inspecté",refunded:"Remboursé",rejected:"Refusé"} as Record<string,string>)[item.status]??item.status}</Text>
+            {!!item.rejection_reason&&<Text style={s.expenseRejected}>Motif du refus : {item.rejection_reason}</Text>}
+          </View>)}
+          {["delivered","delivery_failed","returned"].includes(trackingShipment.status)&&!customerReturns.some(item=>!["refunded","rejected"].includes(item.status))&&<>
+            <Text style={s.fieldLabel}>Motif du retour</Text>
+            <View style={s.categoryWrap}>
+              {([["damaged","Endommagé"],["wrong_item","Mauvais produit"],["missing_item","Manquant"],["expired","Expiré"],["not_as_described","Non conforme"],["customer_error","Erreur commande"],["changed_mind","Changement d'avis"],["product_reaction","Réaction produit"],["other","Autre"]] as string[][]).map(([value,label])=><Pressable key={value} style={[s.categoryChip,returnReason===value&&s.categoryChipActive]} onPress={()=>setReturnReason(value)}><Text style={[s.categoryText,returnReason===value&&s.categoryTextActive]}>{label}</Text></Pressable>)}
+            </View>
+            <Text style={s.fieldLabel}>Précisions (facultatif)</Text>
+            <TextInput style={[s.input,{minHeight:72,textAlignVertical:"top"}]} multiline value={returnDescription} onChangeText={setReturnDescription} placeholder="Décrivez le problème rencontré."/>
+            <Pressable style={s.button} disabled={returnBusy} onPress={()=>void submitCustomerReturn()}><Text style={s.buttonText}>{returnBusy?"Envoi…":"Demander un retour"}</Text></Pressable>
+          </>}
+          
         </View>}
       </> : <View style={s.card}><Text style={s.heading}>Accès non disponible</Text><Text style={s.info}>Ce compte ne dispose pas d'un rôle autorisé pour cet espace.</Text></View>}
     </View>}
