@@ -151,5 +151,6 @@ export default function App() {
   <PickupsPanel />
   <CouriersPanel />
   <ExpensesPanel />
+  <OperationsPanel />
  </main>;
 }
