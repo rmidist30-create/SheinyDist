@@ -21,7 +21,9 @@
     "expo-image-picker": "~17.0.8",
     "expo-location": "~19.0.8",
     "react-native-svg": "15.12.1",
-    "expo-camera": "~17.0.10"
+    "expo-camera": "~17.0.10",
+    "expo-notifications": "~0.32.17",
+    "expo-constants": "~18.0.14"
   },
   "devDependencies": {
     "@types/react": "~19.1.10",
