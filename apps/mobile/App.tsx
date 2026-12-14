@@ -26,18 +26,20 @@ const esc=(v:unknown)=>String(v??"—").replace(/[&<>"']/g,c=>({"&":"&amp;","<":
 type SignaturePadProps = { paths: string[]; onChange: (paths: string[]) => void };
 function SignaturePad({ paths, onChange }: SignaturePadProps) {
   const current = React.useRef("");
+  const pathsRef = React.useRef(paths);
+  pathsRef.current = paths;
   const responder = React.useRef(PanResponder.create({
     onStartShouldSetPanResponder: () => true,
     onMoveShouldSetPanResponder: () => true,
     onPanResponderGrant: (event) => {
       const { locationX, locationY } = event.nativeEvent;
       current.current = `M ${locationX.toFixed(1)} ${locationY.toFixed(1)}`;
-      onChange([...paths, current.current]);
+      onChange([...pathsRef.current, current.current]);
     },
     onPanResponderMove: (event) => {
       const { locationX, locationY } = event.nativeEvent;
       current.current += ` L ${locationX.toFixed(1)} ${locationY.toFixed(1)}`;
-      onChange([...paths.slice(0, -1), current.current]);
+      onChange([...pathsRef.current.slice(0, -1), current.current]);
     },
     onPanResponderRelease: () => { current.current = ""; }
   })).current;
@@ -98,6 +100,65 @@ export default function App() {
     setSavingExpense(false);
   };
 
+
+
+  const openDeliveryProof=(shipment:Shipment)=>{
+    setProofShipment(shipment);setProofRecipient(shipment.recipient_name??"");setProofNote("");
+    setProofPhoto(null);setProofSignature([]);setProofGps(null);
+  };
+  const takeDeliveryPhoto=async()=>{
+    const permission=await ImagePicker.requestCameraPermissionsAsync();
+    if(!permission.granted){Alert.alert("Autorisation caméra","Autorisez l'accès à la caméra pour photographier le colis livré.");return;}
+    const result=await ImagePicker.launchCameraAsync({mediaTypes:["images"],quality:0.72,allowsEditing:true});
+    if(!result.canceled&&result.assets[0]?.uri)setProofPhoto(result.assets[0].uri);
+  };
+  const captureDeliveryGps=async()=>{
+    try{
+      const permission=await Location.requestForegroundPermissionsAsync();
+      if(!permission.granted){Alert.alert("GPS non autorisé","La livraison pourra être confirmée sans coordonnées GPS.");return;}
+      const position=await Location.getCurrentPositionAsync({accuracy:Location.Accuracy.Balanced});
+      setProofGps({latitude:position.coords.latitude,longitude:position.coords.longitude});
+      Alert.alert("Position enregistrée","Les coordonnées GPS seront jointes à la preuve.");
+    }catch(e:any){Alert.alert("GPS indisponible",e?.message??"Position non récupérée.");}
+  };
+  const submitDeliveryProof=async()=>{
+    if(!proofShipment||!session?.user?.id)return;
+    if(!proofRecipient.trim()){Alert.alert("Destinataire requis","Saisissez le nom de la personne qui reçoit le colis.");return;}
+    if(!proofPhoto){Alert.alert("Photo requise","Prenez une photo du colis remis au destinataire.");return;}
+    if(proofSignature.length===0){Alert.alert("Signature requise","Demandez au destinataire de signer dans la zone prévue.");return;}
+    setProofBusy(true);
+    const uid=session.user.id, folder=`${uid}/${proofShipment.id}`, stamp=Date.now();
+    try{
+      const photoResponse=await fetch(proofPhoto);
+      const photoBytes=await photoResponse.arrayBuffer();
+      const photoPath=`${folder}/photo-${stamp}.jpg`;
+      const photoUpload=await supabase.storage.from("delivery-proofs").upload(photoPath,photoBytes,{contentType:"image/jpeg",upsert:false});
+      if(photoUpload.error)throw photoUpload.error;
+      const svg=`<svg xmlns="http://www.w3.org/2000/svg" width="640" height="280" viewBox="0 0 320 140"><rect width="320" height="140" fill="white"/>${proofSignature.map(path=>`<path d="${path}" fill="none" stroke="#17231d" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round"/>`).join("")}</svg>`;
+      const signaturePath=`${folder}/signature-${stamp}.svg`;
+      const signatureUpload=await supabase.storage.from("delivery-proofs").upload(signaturePath,base64Ascii(svg),{contentType:"image/svg+xml",upsert:false});
+      if(signatureUpload.error)throw signatureUpload.error;
+      const proofInsert=await supabase.from("delivery_proofs").insert({
+        shipment_id:proofShipment.id,courier_id:uid,recipient_name:proofRecipient.trim(),
+        photo_path:photoPath,signature_path:signaturePath,latitude:proofGps?.latitude??null,
+        longitude:proofGps?.longitude??null,note:proofNote.trim()||null
+      });
+      if(proofInsert.error)throw proofInsert.error;
+      const statusUpdate=await supabase.from("shipments").update({status:"delivered"}).eq("id",proofShipment.id).eq("assigned_courier_id",uid).neq("status","delivered").select("id").maybeSingle();
+      if(statusUpdate.error)throw statusUpdate.error;
+      if(!statusUpdate.data)throw new Error("Le colis n'est plus attribué à votre compte ou a déjà été livré.");
+      const eventInsert=await supabase.from("shipment_events").insert({
+        shipment_id:proofShipment.id,actor_id:uid,status:"delivered",
+        note:`Livré à ${proofRecipient.trim()} — preuve photo et signature enregistrées.${proofNote.trim()?" "+proofNote.trim():""}`,
+        location_text:proofGps?`${proofGps.latitude}, ${proofGps.longitude}`:null
+      });
+      if(eventInsert.error)throw eventInsert.error;
+      Alert.alert("Livraison confirmée","La photo, la signature et les informations de livraison ont été enregistrées.");
+      setProofShipment(null);await loadShipments();
+    }catch(e:any){
+      Alert.alert("Confirmation impossible",e?.message??"Une erreur est survenue. Vérifiez la connexion avant de réessayer.");
+    }finally{setProofBusy(false);}
+  };
 
   useEffect(() => {
     supabase.auth.getSession().then(({ data }) => { setSession(data.session); setLoading(false); });
@@ -197,6 +258,28 @@ export default function App() {
         </ScrollView>
       </> : <View style={s.card}><Text style={s.heading}>Espace livreur</Text><Text style={s.info}>Ce compte n'a pas le rôle livreur. Connectez-vous avec un compte livreur pour voir les colis attribués.</Text></View>}
     </View>}
+
+      {proofShipment&&<View style={s.modalOverlay}>
+        <ScrollView style={s.proofModal} contentContainerStyle={{gap:10}}>
+          <Text style={s.heading}>Preuve de livraison</Text>
+          <Text style={s.detail}>Colis {proofShipment.tracking_code}</Text>
+          <Text style={s.fieldLabel}>Nom de la personne qui reçoit *</Text>
+          <TextInput style={s.input} value={proofRecipient} onChangeText={setProofRecipient} placeholder="Nom complet du destinataire"/>
+          <Text style={s.fieldLabel}>Photo du colis remis *</Text>
+          {proofPhoto?<Image source={{uri:proofPhoto}} style={s.proofImage}/>:<Text style={s.info}>Aucune photo prise pour le moment.</Text>}
+          <Pressable style={s.secondaryButton} onPress={()=>void takeDeliveryPhoto()}><Text style={s.secondaryButtonText}>{proofPhoto?"Reprendre la photo":"Ouvrir la caméra"}</Text></Pressable>
+          <Text style={s.fieldLabel}>Signature du destinataire *</Text>
+          <SignaturePad paths={proofSignature} onChange={setProofSignature}/>
+          <Pressable onPress={()=>setProofSignature([])}><Text style={s.link}>Effacer la signature</Text></Pressable>
+          <Text style={s.fieldLabel}>Position GPS</Text>
+          <Pressable style={s.secondaryButton} onPress={()=>void captureDeliveryGps()}><Text style={s.secondaryButtonText}>{proofGps?"Position GPS enregistrée":"Enregistrer ma position GPS"}</Text></Pressable>
+          {proofGps&&<Text style={s.detail}>{proofGps.latitude.toFixed(6)}, {proofGps.longitude.toFixed(6)}</Text>}
+          <Text style={s.fieldLabel}>Remarque (facultatif)</Text>
+          <TextInput style={[s.input,{minHeight:72,textAlignVertical:"top"}]} multiline value={proofNote} onChangeText={setProofNote} placeholder="Ex. remis en main propre"/>
+          <Pressable style={s.button} disabled={proofBusy} onPress={()=>void submitDeliveryProof()}><Text style={s.buttonText}>{proofBusy?"Enregistrement…":"Confirmer la livraison"}</Text></Pressable>
+          <Pressable style={s.cancelButton} disabled={proofBusy} onPress={()=>setProofShipment(null)}><Text style={s.link}>Annuler</Text></Pressable>
+        </ScrollView>
+      </View>}
   </SafeAreaView>;
 }
 const s = StyleSheet.create({
@@ -210,7 +293,7 @@ const s = StyleSheet.create({
  recipient:{fontSize:17,fontWeight:"700",color:"#17231d"},detail:{fontSize:13,color:"#475569"},status:{fontSize:12,fontWeight:"700",color:"#16794b",marginTop:4},
  categoryWrap:{flexDirection:"row",flexWrap:"wrap",gap:7},categoryChip:{borderWidth:1,borderColor:"#d7e2da",borderRadius:18,paddingVertical:7,paddingHorizontal:10},categoryChipActive:{backgroundColor:"#e8f6ed",borderColor:"#16794b"},categoryText:{fontSize:12,color:"#475569",fontWeight:"600"},categoryTextActive:{color:"#16794b"},expenseItem:{backgroundColor:"#fff",padding:13,borderRadius:12,gap:4},expenseRejected:{fontSize:12,color:"#b42318"},
  signaturePad:{height:140,borderWidth:1,borderColor:"#aab8ad",borderRadius:10,backgroundColor:"#fff",overflow:"hidden",justifyContent:"center"},
- signatureHint:{position:"absolute",alignSelf:"center",color:"#94a39a",pointerEvents:"none"},
+ signatureHint:{position:"absolute",alignSelf:"center",color:"#94a39a"},
  modalOverlay:{position:"absolute",top:0,left:0,right:0,bottom:0,backgroundColor:"rgba(0,0,0,0.48)",justifyContent:"center",padding:10,zIndex:10},
  proofModal:{maxHeight:"95%",backgroundColor:"#fff",borderRadius:18,padding:18},
  fieldLabel:{fontSize:13,fontWeight:"700",color:"#34463a",marginTop:4},
