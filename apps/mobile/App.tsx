@@ -402,7 +402,6 @@ export default function App() {
   useEffect(()=>{void loadNotifications();},[loadNotifications]);
   useEffect(()=>{void registerDeviceForPush();},[registerDeviceForPush]);
   useEffect(()=>{const sub=Notifications.addNotificationReceivedListener(()=>{void loadNotifications();});return()=>sub.remove();},[loadNotifications]);
-  useEffect(()=>{void loadNotifications();},[loadNotifications]);
   useEffect(()=>{void loadShipments();},[loadShipments]);
   useEffect(()=>{void loadCourierRoutes();},[loadCourierRoutes]);
   useEffect(()=>{void loadExpenses();},[loadExpenses]);
