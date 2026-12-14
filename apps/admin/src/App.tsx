@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useState } from "react";
 import type { FormEvent } from "react";
+import { jsPDF } from "jspdf";
 import { supabase } from "./lib/supabase";
 
 type Customer = { id: string; full_name: string | null; phone: string | null };
@@ -62,22 +63,55 @@ export default function App() {
   const {error}=await supabase.from("shipments").delete().eq("id",s.id);
   if(error)setError(error.message);else await loadData();
  };
- const printDeliveryNote=(s:Shipment)=>{
-  const printWindow=window.open("","_blank","width=900,height=700");
-  if(!printWindow){setError("Autorisez les fenêtres pop-up pour imprimer le bon de livraison.");return;}
-  const field=(label:string,value:unknown)=>`<div class="field"><span>${label}</span><strong>${escapeHtml(value||"—")}</strong></div>`;
-  printWindow.document.write(`<!doctype html><html lang="fr"><head><meta charset="utf-8"><title>Bon de livraison ${escapeHtml(s.tracking_code)}</title><style>
-  *{box-sizing:border-box}html,body{width:54mm;margin:0;padding:0;font-family:Arial,sans-serif;color:#111;font-size:9px}.sheet{width:54mm;margin:0 auto;padding:2mm}.top{display:block;text-align:center;border-bottom:1px dashed #333;padding-bottom:7px}.brand{font-size:17px;font-weight:800;letter-spacing:.4px}.subtitle{font-size:9px;margin-top:2px}.tracking{text-align:center;font-size:12px;font-weight:bold;margin-top:7px;overflow-wrap:anywhere}.title{text-align:center;font-size:13px;font-weight:bold;margin:10px 0 7px;text-transform:uppercase}.section{font-weight:bold;border-bottom:1px solid #333;padding:5px 0 3px;margin-top:7px}.grid{display:block}.field{padding:4px 0;border-bottom:1px dotted #bbb;overflow-wrap:anywhere}.field span{display:block;font-size:8px;text-transform:uppercase;color:#444;margin-bottom:2px}.field strong{display:block;font-size:10px;font-weight:600;line-height:1.25}.amounts{margin-top:8px;padding:7px 4px;border:1px solid #333;display:block}.amounts>div{display:flex;justify-content:space-between;gap:4px;padding:2px 0}.amounts small{font-size:8px}.amounts strong{font-size:10px}.signature{display:block;margin-top:15px}.sign{min-height:36px;border-top:1px solid #333;padding-top:4px;margin-top:12px;text-align:center;font-size:8px}.foot{margin-top:9px;padding-top:5px;border-top:1px dashed #777;text-align:center;font-size:7px;line-height:1.3}@page{size:58mm auto;margin:0}@media print{html,body{width:58mm;margin:0!important;padding:0!important}.sheet{width:54mm;margin:0;padding:2mm;break-inside:avoid;page-break-inside:avoid}}</style></head><body><main class="sheet">
-  <div class="top"><div><div class="brand">SheinyDist</div><div class="subtitle">Service de livraison</div></div><div class="tracking">N° de suivi<br>${escapeHtml(s.tracking_code)}</div></div>
-  <div class="title">Bon de livraison</div><div class="section">Informations de l'expédition</div><div class="grid">
-  ${field("Date",new Date(s.created_at).toLocaleDateString("fr-FR"))}${field("Statut",statusName(s.status))}
-  ${field("Expéditeur",s.sender_name)}${field("Téléphone expéditeur",s.sender_phone)}
-  ${field("Adresse de collecte",s.pickup_address)}${field("Destinataire",s.recipient_name)}
-  ${field("Téléphone destinataire",s.recipient_phone)}${field("Ville",s.city)}
-  ${field("Adresse de livraison",s.delivery_address)}${field("Description du colis",s.description)}
-  </div><div class="amounts"><div><small>Montant à encaisser</small><br><strong>${Number(s.cod_amount||0).toFixed(2)} MAD</strong></div><div><small>Frais de livraison</small><br><strong>${Number(s.delivery_fee||0).toFixed(2)} MAD</strong></div></div>
-  <div class="signature"><div class="sign">Signature de l'expéditeur</div><div class="sign">Signature du destinataire</div></div><div class="foot">Document généré par SheinyDist • Conservez ce bon pour le suivi de l'expédition.</div></main></body></html>`);
-  printWindow.document.close();printWindow.focus();printWindow.print();
+ const downloadDeliveryNotePdf=(s:Shipment)=>{
+  try {
+   const doc = new jsPDF({orientation:"portrait",unit:"mm",format:[58,220]});
+   const left=3, right=55, width=52;
+   let y=7;
+   const center=(value:string,size:number,bold=false)=>{doc.setFont("helvetica",bold?"bold":"normal");doc.setFontSize(size);doc.text(value,29,y,{align:"center"});y+=size*0.42+1.2;};
+   const line=()=>{doc.setDrawColor(130);doc.setLineDashPattern([1,1],0);doc.line(left,y,right,y);doc.setLineDashPattern([],0);y+=3;};
+   const section=(label:string)=>{y+=2;doc.setFont("helvetica","bold");doc.setFontSize(8);doc.text(label,left,y);y+=3;doc.setDrawColor(40);doc.line(left,y,right,y);y+=3;};
+   const field=(label:string,value:unknown)=>{
+    doc.setFont("helvetica","normal");doc.setFontSize(6.5);doc.text(label.toUpperCase(),left,y);y+=2.8;
+    doc.setFont("helvetica","bold");doc.setFontSize(8);
+    const lines=doc.splitTextToSize(String(value??"—").trim()||"—",width);
+    doc.text(lines,left,y);y+=lines.length*3.4+2;
+   };
+   center("SheinyDist",15,true);
+   center("SERVICE DE LIVRAISON",6,false);
+   line();
+   center("BON DE LIVRAISON",10,true);
+   center(s.tracking_code,9,true);
+   center(new Date(s.created_at).toLocaleDateString("fr-FR"),7,false);
+   section("EXPEDITION");
+   field("Statut",statusName(s.status));
+   field("Expéditeur",s.sender_name);
+   field("Téléphone expéditeur",s.sender_phone);
+   field("Adresse de collecte",s.pickup_address);
+   section("DESTINATAIRE");
+   field("Nom",s.recipient_name);
+   field("Téléphone",s.recipient_phone);
+   field("Ville",s.city);
+   field("Adresse de livraison",s.delivery_address);
+   field("Description",s.description);
+   section("PAIEMENT");
+   doc.setFont("helvetica","normal");doc.setFontSize(7);
+   doc.text("Montant à encaisser",left,y);
+   doc.setFont("helvetica","bold");doc.setFontSize(9);
+   doc.text(Number(s.cod_amount||0).toFixed(2)+" MAD",right,y,{align:"right"});y+=5;
+   doc.setFont("helvetica","normal");doc.setFontSize(7);
+   doc.text("Frais de livraison",left,y);
+   doc.setFont("helvetica","bold");doc.setFontSize(9);
+   doc.text(Number(s.delivery_fee||0).toFixed(2)+" MAD",right,y,{align:"right"});y+=7;
+   line();
+   y+=4;doc.setFont("helvetica","normal");doc.setFontSize(7);
+   doc.text("Signature expéditeur :",left,y);y+=14;doc.line(left,y,right,y);
+   y+=7;doc.text("Signature destinataire :",left,y);y+=14;doc.line(left,y,right,y);
+   y+=6;doc.setFontSize(5.5);doc.text("Document généré par SheinyDist",29,y,{align:"center"});
+   doc.save("Bon-"+s.tracking_code+".pdf");
+  } catch(e) {
+   setError("Impossible de générer le PDF. Réessayez ou vérifiez le navigateur.");
+  }
  };
  if(!user)return <main className="login"><form className="panel" onSubmit={login}><h1>SheinyDist</h1><p>Administration</p><label>E-mail<input type="email" required value={email} onChange={e=>setEmail(e.target.value)}/></label><label>Mot de passe<input type="password" required value={password} onChange={e=>setPassword(e.target.value)}/></label><button>Se connecter</button>{error&&<p className="error">{error}</p>}</form></main>;
  if(role!=="admin")return <main className="login"><section className="panel"><h2>Accès réservé</h2><p>Ce compte ne possède pas le rôle administrateur.</p><button onClick={()=>supabase.auth.signOut()}>Se déconnecter</button></section></main>;
@@ -94,7 +128,7 @@ export default function App() {
    <button type="submit" disabled={loading||customers.length===0}>{loading?"Enregistrement…":"Créer le colis"}</button>
   </form>}
   <section className="list-panel"><div className="list-toolbar"><h3>Liste des colis</h3><input className="search" placeholder="Rechercher un colis…" value={search} onChange={e=>setSearch(e.target.value)}/><button className="secondary" onClick={()=>void loadData()}>Actualiser</button></div>
-  {loading?<p className="muted">Chargement…</p>:visible.length===0?<p className="muted empty">Aucun colis trouvé.</p>:<div className="table-wrap"><table><thead><tr><th>Suivi</th><th>Destinataire</th><th>Ville</th><th>Date</th><th>Statut</th><th>Actions</th></tr></thead><tbody>{visible.map(s=><tr key={s.id}><td><strong>{s.tracking_code}</strong></td><td>{s.recipient_name}<small>{s.recipient_phone}</small></td><td>{s.city}</td><td>{new Date(s.created_at).toLocaleDateString("fr-FR")}</td><td><select className="status-select" value={s.status} onChange={e=>void changeStatus(s,e.target.value)}>{statuses.map(([k,v])=><option key={k} value={k}>{v}</option>)}</select></td><td><div className="row-actions"><button className="print-button" onClick={()=>printDeliveryNote(s)}>Imprimer le bon</button><button className="danger" onClick={()=>void deleteShipment(s)}>Supprimer</button></div></td></tr>)}</tbody></table></div>}
+  {loading?<p className="muted">Chargement…</p>:visible.length===0?<p className="muted empty">Aucun colis trouvé.</p>:<div className="table-wrap"><table><thead><tr><th>Suivi</th><th>Destinataire</th><th>Ville</th><th>Date</th><th>Statut</th><th>Actions</th></tr></thead><tbody>{visible.map(s=><tr key={s.id}><td><strong>{s.tracking_code}</strong></td><td>{s.recipient_name}<small>{s.recipient_phone}</small></td><td>{s.city}</td><td>{new Date(s.created_at).toLocaleDateString("fr-FR")}</td><td><select className="status-select" value={s.status} onChange={e=>void changeStatus(s,e.target.value)}>{statuses.map(([k,v])=><option key={k} value={k}>{v}</option>)}</select></td><td><div className="row-actions"><button className="print-button" onClick={()=>downloadDeliveryNotePdf(s)}>Télécharger le bon PDF</button><button className="danger" onClick={()=>void deleteShipment(s)}>Supprimer</button></div></td></tr>)}</tbody></table></div>}
   </section>
  </main>;
 }
