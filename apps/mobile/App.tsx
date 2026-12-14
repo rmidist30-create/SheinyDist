@@ -153,7 +153,9 @@ export default function App() {
       });
       if(eventInsert.error)throw eventInsert.error;
       Alert.alert("Livraison confirmée","La photo, la signature et les informations de livraison ont été enregistrées.");
-      setProofShipment(null);await loadShipments();
+      const deliveryStops=courierRouteStops.filter(stop=>stop.shipment_id===proofShipment.id&&stop.stop_type==="delivery"&&stop.status==="pending");
+      for(const stop of deliveryStops) await supabase.from("delivery_route_stops").update({status:"completed"}).eq("id",stop.id);
+      setProofShipment(null);await loadShipments();await loadCourierRoutes();
     }catch(e:any){
       Alert.alert("Confirmation impossible",e?.message??"Une erreur est survenue. Vérifiez la connexion avant de réessayer.");
     }finally{setProofBusy(false);}
@@ -189,6 +191,26 @@ export default function App() {
     if(stopError)Alert.alert("Étapes de tournée",stopError.message);
     else setCourierRouteStops((stopRows??[]) as CourierRouteStop[]);
   },[session,role]);
+  const completeRoutePickup=async(stop:CourierRouteStop)=>{
+    if(!session?.user?.id)return;
+    try{
+      const {error:stopError}=await supabase.from("delivery_route_stops").update({status:"completed"}).eq("id",stop.id);
+      if(stopError)throw stopError;
+      const routeRow=courierRoutes.find(route=>route.id===stop.route_id);
+      if(stop.contact_name&&stop.stop_type==="pickup"){
+        const linkedShipment=shipments.find(item=>item.id===stop.shipment_id);
+        if(linkedShipment){
+          const {error}=await supabase.from("shipments").update({status:"picked_up"}).eq("id",linkedShipment.id).eq("assigned_courier_id",session.user.id);
+          if(error)throw error;
+        }else{
+          const {error}=await supabase.from("pickup_requests").update({status:"collected",updated_at:new Date().toISOString()}).eq("id",stop.pickup_request_id);
+          if(error)throw error;
+        }
+      }
+      Alert.alert("Collecte confirmée","L'étape a été marquée comme effectuée.");
+      await loadCourierRoutes();await loadShipments();
+    }catch(e:any){Alert.alert("Mise à jour impossible",e?.message??"Réessayez.");}
+  };
   const openCourierRoute=async(route:CourierRoute)=>{
     const ordered=courierRouteStops.filter(stop=>stop.route_id===route.id).sort((a,b)=>a.position-b.position);
     if(ordered.length===0)return;
@@ -275,6 +297,8 @@ export default function App() {
               <Text style={s.detail}>{stop.address}</Text>
               {!!stop.contact_phone&&<Text style={s.detail}>{stop.contact_phone}</Text>}
               <Text style={s.routeStopState}>{stop.status==="completed"?"Terminé":stop.status==="skipped"?"Ignoré":"À faire"}</Text>
+              {stop.status==="pending"&&stop.stop_type==="pickup"&&<Pressable style={s.routeAction} onPress={()=>void completeRoutePickup(stop)}><Text style={s.routeActionText}>Confirmer l'enlèvement</Text></Pressable>}
+              {stop.status==="pending"&&stop.stop_type==="delivery"&&<Pressable style={s.routeAction} onPress={()=>{const shipment=shipments.find(item=>item.id===stop.shipment_id);if(shipment)openDeliveryProof(shipment);else Alert.alert("Colis introuvable","Actualisez la liste des colis.");}}><Text style={s.routeActionText}>Preuve de livraison</Text></Pressable>}
             </View>)}
             <Pressable style={s.button} onPress={()=>void openCourierRoute(route)}><Text style={s.buttonText}>Ouvrir la navigation</Text></Pressable>
           </View>;
@@ -329,6 +353,8 @@ const s = StyleSheet.create({
  list:{gap:12,paddingBottom:30},shipment:{backgroundColor:"#fff",padding:16,borderRadius:14,gap:6},tracking:{fontSize:12,fontWeight:"800",color:"#16794b"},
  recipient:{fontSize:17,fontWeight:"700",color:"#17231d"},detail:{fontSize:13,color:"#475569"},status:{fontSize:12,fontWeight:"700",color:"#16794b",marginTop:4},
  categoryWrap:{flexDirection:"row",flexWrap:"wrap",gap:7},categoryChip:{borderWidth:1,borderColor:"#d7e2da",borderRadius:18,paddingVertical:7,paddingHorizontal:10},categoryChipActive:{backgroundColor:"#e8f6ed",borderColor:"#16794b"},categoryText:{fontSize:12,color:"#475569",fontWeight:"600"},categoryTextActive:{color:"#16794b"},expenseItem:{backgroundColor:"#fff",padding:13,borderRadius:12,gap:4},expenseRejected:{fontSize:12,color:"#b42318"},
+ routeAction:{alignSelf:"flex-start",borderWidth:1,borderColor:"#16794b",borderRadius:8,paddingVertical:7,paddingHorizontal:10,marginTop:5},
+ routeActionText:{color:"#16794b",fontSize:12,fontWeight:"700"},
  routeCard:{backgroundColor:"#fff",padding:15,borderRadius:14,gap:8,marginBottom:12},
  routeStop:{paddingVertical:8,borderTopWidth:1,borderTopColor:"#edf1ee",gap:3},
  routeStopTitle:{fontSize:13,fontWeight:"700",color:"#17231d"},
