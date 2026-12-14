@@ -148,29 +148,11 @@ export default function App() {
     if(!code){Alert.alert("Code vide","Le code scanné ne contient aucune référence.");return;}
     const {data:row,error}=await supabase.from("shipments")
       .select("id,tracking_code,assigned_courier_id,sender_name,sender_phone,pickup_address,recipient_name,recipient_phone,delivery_address,city,description,cod_amount,delivery_fee,status,created_at")
-      .eq("tracking_code",code).maybeSingle();
+      .eq("tracking_code",code).eq("assigned_courier_id",session.user.id).maybeSingle();
     if(error){Alert.alert("Recherche impossible",error.message);return;}
     if(!row){Alert.alert("Colis introuvable","Aucun colis attribué à votre compte ne correspond au code "+code+".");return;}
     setScanResult(row as Shipment);
   };
-  const advanceScannedShipment=async()=>{
-    if(!scanResult||!session?.user?.id)return;
-    const nextStatus:Record<string,string>={created:"picked_up",pickup_scheduled:"picked_up",picked_up:"at_depot",at_depot:"out_for_delivery"};
-    const next=nextStatus[scanResult.status];
-    if(!next){Alert.alert("Action indisponible","Ce colis ne peut pas avancer automatiquement à partir de son statut actuel.");return;}
-    const {data,error}=await supabase.from("shipments").update({status:next})
-      .eq("id",scanResult.id).eq("assigned_courier_id",session.user.id).select("id").maybeSingle();
-    if(error){Alert.alert("Mise à jour impossible",error.message);return;}
-    if(!data){Alert.alert("Colis non attribué","Ce colis n'est plus affecté à votre compte.");return;}
-    const event=await supabase.from("shipment_events").insert({
-      shipment_id:scanResult.id,actor_id:session.user.id,status:next,
-      note:"Statut mis à jour après scan du code colis."
-    });
-    if(event.error)Alert.alert("Historique", "Statut modifié, mais l'historique n'a pas été ajouté : "+event.error.message);
-    setScanResult(null);await loadShipments();
-    Alert.alert("Colis mis à jour","Nouveau statut : "+(statuses[next]??next));
-  };
-
   const openDeliveryProof=(shipment:Shipment)=>{
     setProofShipment(shipment);setProofRecipient(shipment.recipient_name??"");setProofNote("");
     setProofPhoto(null);setProofSignature([]);setProofGps(null);setCashCollected(false);
@@ -428,9 +410,10 @@ export default function App() {
           <Text style={s.detail}>{scanResult.recipient_phone} • {scanResult.city}</Text>
           <Text style={s.detail}>{scanResult.delivery_address}</Text>
           <Text style={s.status}>Statut : {statuses[scanResult.status]??scanResult.status}</Text>
-          {scanResult.status==="out_for_delivery"?
-            <Pressable style={s.button} onPress={()=>{const item=scanResult;setScanResult(null);openDeliveryProof(item);}}><Text style={s.buttonText}>Ouvrir la preuve de livraison</Text></Pressable>:
-            <Pressable style={s.button} onPress={()=>void advanceScannedShipment()}><Text style={s.buttonText}>Faire avancer le colis</Text></Pressable>}
+          <Text style={s.detail}>Montant à encaisser : {Number(scanResult.cod_amount||0).toFixed(2)} MAD</Text>
+          <Text style={s.info}>Le scan identifie le colis sans modifier son statut. Les changements de statut restent liés à une opération réelle de collecte ou de livraison.</Text>
+          {scanResult.status==="out_for_delivery"&&<Pressable style={s.button} onPress={()=>{const item=scanResult;setScanResult(null);openDeliveryProof(item);}}><Text style={s.buttonText}>Ouvrir la preuve de livraison</Text></Pressable>}
+          <Pressable style={s.secondaryButton} onPress={()=>{setScanResult(null);void openBarcodeScanner();}}><Text style={s.secondaryButtonText}>Scanner un autre colis</Text></Pressable>
           <Pressable style={s.cancelButton} onPress={()=>setScanResult(null)}><Text style={s.link}>Fermer</Text></Pressable>
         </View>
       </View>}
