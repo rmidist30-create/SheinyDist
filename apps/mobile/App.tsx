@@ -194,18 +194,15 @@ export default function App() {
   const completeRoutePickup=async(stop:CourierRouteStop)=>{
     if(!session?.user?.id)return;
     try{
+      if(stop.shipment_id){
+        const {error}=await supabase.from("shipments").update({status:"picked_up"}).eq("id",stop.shipment_id).eq("assigned_courier_id",session.user.id);
+        if(error)throw error;
+      }else if(stop.pickup_request_id){
+        const {error}=await supabase.from("pickup_requests").update({status:"collected",updated_at:new Date().toISOString()}).eq("id",stop.pickup_request_id);
+        if(error)throw error;
+      }else throw new Error("Cette étape n'est reliée à aucune collecte.");
       const {error:stopError}=await supabase.from("delivery_route_stops").update({status:"completed"}).eq("id",stop.id);
       if(stopError)throw stopError;
-      if(stop.contact_name&&stop.stop_type==="pickup"){
-        const linkedShipment=shipments.find(item=>item.id===stop.shipment_id);
-        if(linkedShipment){
-          const {error}=await supabase.from("shipments").update({status:"picked_up"}).eq("id",linkedShipment.id).eq("assigned_courier_id",session.user.id);
-          if(error)throw error;
-        }else{
-          const {error}=await supabase.from("pickup_requests").update({status:"collected",updated_at:new Date().toISOString()}).eq("id",stop.pickup_request_id);
-          if(error)throw error;
-        }
-      }
       Alert.alert("Collecte confirmée","L'étape a été marquée comme effectuée.");
       await loadCourierRoutes();await loadShipments();
     }catch(e:any){Alert.alert("Mise à jour impossible",e?.message??"Réessayez.");}
