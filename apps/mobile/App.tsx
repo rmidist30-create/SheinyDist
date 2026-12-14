@@ -65,6 +65,7 @@ export default function App() {
   const [role, setRole] = useState("customer");
   const [loading, setLoading] = useState(true);
   const [shipments,setShipments]=useState<Shipment[]>([]);
+  const [routeStops,setRouteStops]=useState<Record<string,{position:number;routeName:string;routeId:string}>>({});
   const [courierRoutes,setCourierRoutes]=useState<CourierRoute[]>([]);
   const [courierRouteStops,setCourierRouteStops]=useState<CourierRouteStop[]>([]);
   const [refreshing,setRefreshing]=useState(false);
@@ -178,6 +179,19 @@ export default function App() {
     const {data,error}=await supabase.from("shipments").select("id,tracking_code,assigned_courier_id,sender_name,sender_phone,pickup_address,recipient_name,recipient_phone,delivery_address,city,description,cod_amount,delivery_fee,status,created_at").eq("assigned_courier_id",session.user.id).order("created_at",{ascending:false});
     if(error) Alert.alert("Chargement impossible",error.message);
     else setShipments((data??[]) as Shipment[]);
+    const routesResult=await supabase.from("delivery_routes").select("id,name").eq("courier_id",session.user.id).in("status",["planned","in_progress"]);
+    if(routesResult.error){setRouteStops({});}
+    else if((routesResult.data??[]).length){
+      const routeIds=routesResult.data.map((route:any)=>route.id);
+      const stopsResult=await supabase.from("delivery_route_stops").select("route_id,shipment_id,position").in("route_id",routeIds).eq("stop_type","delivery").eq("status","pending").order("position");
+      if(stopsResult.error)setRouteStops({});
+      else{
+        const names=new Map(routesResult.data.map((route:any)=>[route.id,route.name]));
+        const mapping:Record<string,{position:number;routeName:string;routeId:string}>={};
+        (stopsResult.data??[]).forEach((stop:any)=>{if(stop.shipment_id)mapping[stop.shipment_id]={position:stop.position,routeName:String(names.get(stop.route_id)||"Tournée"),routeId:stop.route_id};});
+        setRouteStops(mapping);
+      }
+    }else setRouteStops({});
     setRefreshing(false);
   },[session,role]);
 
@@ -225,6 +239,17 @@ export default function App() {
   useEffect(()=>{void loadShipments();},[loadShipments]);
   useEffect(()=>{void loadCourierRoutes();},[loadCourierRoutes]);
   useEffect(()=>{void loadExpenses();},[loadExpenses]);
+
+  const orderedShipments=[...shipments].sort((a,b)=>(routeStops[a.id]?.position??9999)-(routeStops[b.id]?.position??9999));
+  const openRouteNavigation=(routeId:string)=>{
+    const routeItems=orderedShipments.filter(item=>routeStops[item.id]?.routeId===routeId);
+    if(!routeItems.length)return;
+    const origin=routeItems[0].delivery_address+", "+routeItems[0].city;
+    const destination=routeItems[routeItems.length-1].delivery_address+", "+routeItems[routeItems.length-1].city;
+    const waypoints=routeItems.slice(1,-1).map(item=>item.delivery_address+", "+item.city).join("|");
+    const url="https://www.google.com/maps/dir/?api=1&origin="+encodeURIComponent(origin)+"&destination="+encodeURIComponent(destination)+(waypoints?"&waypoints="+encodeURIComponent(waypoints):"")+"&travelmode=driving";
+    void Linking.openURL(url).catch(()=>Alert.alert("Navigation","Impossible d'ouvrir l'application de navigation."));
+  };
 
   const login = async () => { const { error } = await supabase.auth.signInWithPassword({ email: email.trim(), password }); if (error) Alert.alert("Connexion impossible", error.message); };
   const signup = async () => { const { error } = await supabase.auth.signUp({ email: email.trim(), password }); if (error) Alert.alert("Inscription impossible", error.message); else Alert.alert("Inscription", "Vérifiez votre e-mail si la confirmation est activée."); };
@@ -320,10 +345,12 @@ export default function App() {
         })}
         <View style={s.headingRow}><Text style={s.heading}>Mes colis</Text><Pressable onPress={()=>void loadShipments()}><Text style={s.link}>{refreshing?"Actualisation…":"Actualiser"}</Text></Pressable></View>
         <ScrollView contentContainerStyle={s.list}>
-          {shipments.length===0?<Text style={s.empty}>Aucun colis ne vous est attribué pour le moment.</Text>:shipments.map(item=><View key={item.id} style={s.shipment}>
+          {shipments.length===0?<Text style={s.empty}>Aucun colis ne vous est attribué pour le moment.</Text>:orderedShipments.map(item=><View key={item.id} style={s.shipment}>
             <Text style={s.tracking}>{item.tracking_code}</Text><Text style={s.recipient}>{item.recipient_name}</Text>
             <Text style={s.detail}>{item.recipient_phone} • {item.city}</Text><Text style={s.detail}>{item.delivery_address}</Text>
             <Text style={s.status}>{statuses[item.status]??item.status}</Text>
+            {routeStops[item.id]&&<Text style={s.routeOrder}>Arrêt {routeStops[item.id].position} • {routeStops[item.id].routeName}</Text>}
+            {routeStops[item.id]&&routeStops[item.id].position===1&&<Pressable style={s.secondaryButton} onPress={()=>openRouteNavigation(routeStops[item.id].routeId)}><Text style={s.secondaryButtonText}>Ouvrir ma tournée dans Maps</Text></Pressable>}
             {item.status!=="delivered"&&item.status!=="returned"&&item.status!=="cancelled"&&<Pressable style={s.button} onPress={()=>openDeliveryProof(item)}>
               <Text style={s.buttonText}>Confirmer la livraison + preuve</Text>
             </Pressable>}
