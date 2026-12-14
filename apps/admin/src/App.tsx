@@ -23,19 +23,21 @@ export default function App() {
  const [email,setEmail]=useState(""); const [password,setPassword]=useState("");
  const [user,setUser]=useState<any>(null); const [role,setRole]=useState("");
  const [error,setError]=useState(""); const [loading,setLoading]=useState(false);
- const [shipments,setShipments]=useState<Shipment[]>([]); const [customers,setCustomers]=useState<Customer[]>([]);
+ const [shipments,setShipments]=useState<Shipment[]>([]); const [customers,setCustomers]=useState<Customer[]>([]); const [couriers,setCouriers]=useState<Customer[]>([]);
  const [showForm,setShowForm]=useState(false); const [search,setSearch]=useState("");
  const [form,setForm]=useState({customer_id:"",sender_name:"",sender_phone:"",pickup_address:"",recipient_name:"",recipient_phone:"",delivery_address:"",city:"Casablanca",description:"",cod_amount:"0",delivery_fee:"0"});
  useEffect(()=>{supabase.auth.getSession().then(({data})=>setUser(data.session?.user??null));const {data}=supabase.auth.onAuthStateChange((_e,s)=>setUser(s?.user??null));return()=>data.subscription.unsubscribe();},[]);
  useEffect(()=>{if(!user){setRole("");return;}supabase.from("profiles").select("role").eq("id",user.id).single().then(({data,error})=>{if(error)setError(error.message);else setRole(data?.role??"");});},[user]);
  const loadData=useCallback(async()=>{
   setLoading(true);setError("");
-  const [s,c]=await Promise.all([
+  const [s,c,drivers]=await Promise.all([
    supabase.from("shipments").select("*").order("created_at",{ascending:false}),
-   supabase.from("profiles").select("id,full_name,phone").eq("role","customer").eq("is_active",true).order("full_name")
+   supabase.from("profiles").select("id,full_name,phone").eq("role","customer").eq("is_active",true).order("full_name"),
+   supabase.from("profiles").select("id,full_name,phone").eq("role","courier").eq("is_active",true).order("full_name")
   ]);
   if(s.error)setError(s.error.message);else setShipments((s.data??[]) as Shipment[]);
   if(c.error)setError(c.error.message);else setCustomers((c.data??[]) as Customer[]);
+  if(drivers.error)setError(current=>current||drivers.error.message);else setCouriers((drivers.data??[]) as Customer[]);
   setLoading(false);
  },[]);
  useEffect(()=>{if(role==="admin")void loadData();},[role,loadData]);
@@ -57,6 +59,18 @@ export default function App() {
   if(error){setError(error.message);return;}
   const event=await supabase.from("shipment_events").insert({shipment_id:s.id,actor_id:user.id,status:next,note:"Statut modifié par l'administration"});
   if(event.error)setError("Statut modifié, mais l'historique n'a pas été enregistré : "+event.error.message);
+  await loadData();
+ };
+ const assignCourier=async(s:Shipment,courierId:string)=>{
+  setError("");
+  const {error}=await supabase.from("shipments").update({assigned_courier_id:courierId||null}).eq("id",s.id);
+  if(error){setError("Affectation impossible : "+error.message);return;}
+  const courier=couriers.find(item=>item.id===courierId);
+  const event=await supabase.from("shipment_events").insert({
+   shipment_id:s.id,actor_id:user.id,status:s.status,
+   note:courierId?"Colis affecté au livreur : "+(courier?.full_name||"Livreur"):"Affectation du livreur retirée"
+  });
+  if(event.error)setError("Affectation enregistrée, mais l'historique n'a pas été ajouté : "+event.error.message);
   await loadData();
  };
  const deleteShipment=async(s:Shipment)=>{
@@ -129,7 +143,7 @@ export default function App() {
    <button type="submit" disabled={loading||customers.length===0}>{loading?"Enregistrement…":"Créer le colis"}</button>
   </form>}
   <section className="list-panel"><div className="list-toolbar"><h3>Liste des colis</h3><input className="search" placeholder="Rechercher un colis…" value={search} onChange={e=>setSearch(e.target.value)}/><button className="secondary" onClick={()=>void loadData()}>Actualiser</button></div>
-  {loading?<p className="muted">Chargement…</p>:visible.length===0?<p className="muted empty">Aucun colis trouvé.</p>:<div className="table-wrap"><table><thead><tr><th>Suivi</th><th>Destinataire</th><th>Ville</th><th>Date</th><th>Statut</th><th>Actions</th></tr></thead><tbody>{visible.map(s=><tr key={s.id}><td><strong>{s.tracking_code}</strong></td><td>{s.recipient_name}<small>{s.recipient_phone}</small></td><td>{s.city}</td><td>{new Date(s.created_at).toLocaleDateString("fr-FR")}</td><td><select className="status-select" value={s.status} onChange={e=>void changeStatus(s,e.target.value)}>{statuses.map(([k,v])=><option key={k} value={k}>{v}</option>)}</select></td><td><div className="row-actions"><button className="print-button" onClick={()=>downloadDeliveryNotePdf(s)}>Télécharger le bon PDF</button><button className="danger" onClick={()=>void deleteShipment(s)}>Supprimer</button></div></td></tr>)}</tbody></table></div>}
+  {loading?<p className="muted">Chargement…</p>:visible.length===0?<p className="muted empty">Aucun colis trouvé.</p>:<div className="table-wrap"><table><thead><tr><th>Suivi</th><th>Destinataire</th><th>Ville</th><th>Date</th><th>Statut</th><th>Livreur</th><th>Actions</th></tr></thead><tbody>{visible.map(s=><tr key={s.id}><td><strong>{s.tracking_code}</strong></td><td>{s.recipient_name}<small>{s.recipient_phone}</small></td><td>{s.city}</td><td>{new Date(s.created_at).toLocaleDateString("fr-FR")}</td><td><select className="status-select" value={s.status} onChange={e=>void changeStatus(s,e.target.value)}>{statuses.map(([k,v])=><option key={k} value={k}>{v}</option>)}</select></td><td><select className="status-select" aria-label={"Livreur pour "+s.tracking_code} value={s.assigned_courier_id||""} onChange={e=>void assignCourier(s,e.target.value)}><option value="">Non attribué</option>{couriers.map(driver=><option key={driver.id} value={driver.id}>{driver.full_name||"Livreur sans nom"}</option>)}</select></td><td><div className="row-actions"><button className="print-button" onClick={()=>downloadDeliveryNotePdf(s)}>Télécharger le bon PDF</button><button className="danger" onClick={()=>void deleteShipment(s)}>Supprimer</button></div></td></tr>)}</tbody></table></div>}
   </section>
   <ExpensesPanel />
  </main>;
