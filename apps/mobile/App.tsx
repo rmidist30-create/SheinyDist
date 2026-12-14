@@ -50,15 +50,10 @@ function SignaturePad({ paths, onChange }: SignaturePadProps) {
     {paths.length===0 && <Text style={s.signatureHint}>Signature du destinataire ici</Text>}
   </View>;
 }
-function base64Ascii(input: string) {
-  const chars = "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/";
-  let output = "";
-  for (let i=0; i<input.length; i+=3) {
-    const a=input.charCodeAt(i), hasB=i+1<input.length, hasC=i+2<input.length;
-    const b=hasB?input.charCodeAt(i+1):0, c=hasC?input.charCodeAt(i+2):0;
-    output += chars[a>>2] + chars[((a&3)<<4)|(b>>4)] + (hasB?chars[((b&15)<<2)|(c>>6)]:"=") + (hasC?chars[c&63]:"=");
-  }
-  return output;
+function asciiBytes(input: string) {
+  const bytes = new Uint8Array(input.length);
+  for (let i=0; i<input.length; i++) bytes[i] = input.charCodeAt(i);
+  return bytes;
 }
 
 export default function App() {
@@ -136,7 +131,7 @@ export default function App() {
       if(photoUpload.error)throw photoUpload.error;
       const svg=`<svg xmlns="http://www.w3.org/2000/svg" width="640" height="280" viewBox="0 0 320 140"><rect width="320" height="140" fill="white"/>${proofSignature.map(path=>`<path d="${path}" fill="none" stroke="#17231d" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round"/>`).join("")}</svg>`;
       const signaturePath=`${folder}/signature-${stamp}.svg`;
-      const signatureUpload=await supabase.storage.from("delivery-proofs").upload(signaturePath,base64Ascii(svg),{contentType:"image/svg+xml",upsert:false});
+      const signatureUpload=await supabase.storage.from("delivery-proofs").upload(signaturePath,asciiBytes(svg),{contentType:"image/svg+xml",upsert:false});
       if(signatureUpload.error)throw signatureUpload.error;
       const proofInsert=await supabase.from("delivery_proofs").insert({
         shipment_id:proofShipment.id,courier_id:uid,recipient_name:proofRecipient.trim(),
