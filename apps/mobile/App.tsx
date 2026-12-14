@@ -9,6 +9,7 @@ import * as Print from "expo-print";
 import * as Sharing from "expo-sharing";
 import { supabase } from "./src/lib/supabase";
 
+type AppNotification = { id:string; title:string; body:string; notification_type:string; read_at:string|null; created_at:string };
 type Shipment = {
   id: string; tracking_code: string; assigned_courier_id: string | null;
   sender_name: string; sender_phone: string; pickup_address: string;
@@ -66,6 +67,8 @@ export default function App() {
   const [role, setRole] = useState("customer");
   const [loading, setLoading] = useState(true);
   const [shipments,setShipments]=useState<Shipment[]>([]);
+  const [notifications,setNotifications]=useState<AppNotification[]>([]);
+  const [notificationsBusy,setNotificationsBusy]=useState(false);
   const [courierRoutes,setCourierRoutes]=useState<CourierRoute[]>([]);
   const [courierRouteStops,setCourierRouteStops]=useState<CourierRouteStop[]>([]);
   const [refreshing,setRefreshing]=useState(false);
@@ -325,6 +328,7 @@ export default function App() {
     try{const {error}=await supabase.from("delivery_routes").update({status:"in_progress"}).eq("id",route.id);if(error)Alert.alert("Tournée",error.message);await Linking.openURL(url);}catch(e:any){Alert.alert("Navigation",e?.message??"Impossible d'ouvrir la navigation.");}
   };
 
+  useEffect(()=>{void loadNotifications();},[loadNotifications]);
   useEffect(()=>{void loadShipments();},[loadShipments]);
   useEffect(()=>{void loadCourierRoutes();},[loadCourierRoutes]);
   useEffect(()=>{void loadExpenses();},[loadExpenses]);
@@ -527,7 +531,9 @@ export default function App() {
 }
 const s = StyleSheet.create({
  page:{flex:1,backgroundColor:"#f3f7f4",padding:18},center:{flex:1,justifyContent:"center",alignItems:"center"},
- card:{backgroundColor:"#fff",padding:24,borderRadius:18,gap:14,marginTop:40},app:{flex:1},top:{flexDirection:"row",justifyContent:"space-between",alignItems:"center",paddingVertical:10},
+ card:{backgroundColor:"#fff",padding:24,borderRadius:18,gap:14,marginTop:40},
+ notificationCard:{backgroundColor:"#fff",padding:14,borderRadius:14,marginTop:12,gap:8},
+ notificationItem:{flexDirection:"row",alignItems:"center",gap:8,borderTopWidth:1,borderTopColor:"#edf1ee",paddingVertical:9},app:{flex:1},top:{flexDirection:"row",justifyContent:"space-between",alignItems:"center",paddingVertical:10},
  brand:{fontSize:30,fontWeight:"800",color:"#16794b",textAlign:"center"},brandLeft:{fontSize:26,fontWeight:"800",color:"#16794b"},
  sub:{color:"#647568"},heading:{fontSize:21,fontWeight:"700",color:"#17231d"},headingRow:{flexDirection:"row",justifyContent:"space-between",alignItems:"center",paddingVertical:14},
  input:{borderWidth:1,borderColor:"#d7e2da",borderRadius:10,padding:13},button:{backgroundColor:"#16794b",padding:14,borderRadius:10,alignItems:"center",marginTop:10},
