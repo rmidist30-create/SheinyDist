@@ -178,8 +178,24 @@ export default function App() {
         note:`Livré à ${proofRecipient.trim()} — preuve photo et signature enregistrées.${proofNote.trim()?" "+proofNote.trim():""}`,
         location_text:proofGps?`${proofGps.latitude}, ${proofGps.longitude}`:null
       });
-      if(eventInsert.error)throw eventInsert.error;
-      Alert.alert("Livraison confirmée","La photo, la signature et les informations de livraison ont été enregistrées.");
+      const warnings:string[]=[];
+      if(eventInsert.error)warnings.push("L'historique n'a pas été ajouté : "+eventInsert.error.message);
+      const stopResult=await supabase.from("delivery_route_stops").select("id,route_id").eq("shipment_id",proofShipment.id).eq("status","pending").order("created_at",{ascending:false}).limit(1).maybeSingle();
+      if(stopResult.error)warnings.push("La progression de la tournée n'a pas été actualisée.");
+      else if(stopResult.data){
+        const stopUpdate=await supabase.from("delivery_route_stops").update({status:"completed"}).eq("id",stopResult.data.id);
+        if(stopUpdate.error)warnings.push("L'arrêt livré n'a pas été coché dans la tournée.");
+        else{
+          const routeStopsResult=await supabase.from("delivery_route_stops").select("status").eq("route_id",stopResult.data.route_id);
+          if(routeStopsResult.error)warnings.push("Le statut global de la tournée n'a pas été actualisé.");
+          else{
+            const allDone=(routeStopsResult.data??[]).every((row:any)=>row.status==="completed"||row.status==="skipped");
+            const routeUpdate=await supabase.from("delivery_routes").update({status:allDone?"completed":"in_progress"}).eq("id",stopResult.data.route_id);
+            if(routeUpdate.error)warnings.push("Le statut global de la tournée n'a pas été actualisé.");
+          }
+        }
+      }
+      Alert.alert("Livraison confirmée","La photo, la signature et les informations de livraison ont été enregistrées."+(warnings.length?"\\n\\nAttention : "+warnings.join(" "):""));
       const deliveryStops=courierRouteStops.filter(stop=>stop.shipment_id===proofShipment.id&&stop.stop_type==="delivery"&&stop.status==="pending");
       for(const stop of deliveryStops) await supabase.from("delivery_route_stops").update({status:"completed"}).eq("id",stop.id);
       setProofShipment(null);await loadShipments();await loadCourierRoutes();
@@ -268,13 +284,15 @@ export default function App() {
   useEffect(()=>{void loadRemittances();},[loadRemittances]);
 
   const orderedShipments=[...shipments].sort((a,b)=>(routeStops[a.id]?.position??9999)-(routeStops[b.id]?.position??9999));
-  const openRouteNavigation=(routeId:string)=>{
+  const openRouteNavigation=async(routeId:string)=>{
     const routeItems=orderedShipments.filter(item=>routeStops[item.id]?.routeId===routeId);
     if(!routeItems.length)return;
     const origin=routeItems[0].delivery_address+", "+routeItems[0].city;
     const destination=routeItems[routeItems.length-1].delivery_address+", "+routeItems[routeItems.length-1].city;
     const waypoints=routeItems.slice(1,-1).map(item=>item.delivery_address+", "+item.city).join("|");
     const url="https://www.google.com/maps/dir/?api=1&origin="+encodeURIComponent(origin)+"&destination="+encodeURIComponent(destination)+(waypoints?"&waypoints="+encodeURIComponent(waypoints):"")+"&travelmode=driving";
+    const routeUpdate=await supabase.from("delivery_routes").update({status:"in_progress"}).eq("id",routeId);
+    if(routeUpdate.error)Alert.alert("Tournée", "Navigation ouverte, mais le statut de la tournée n'a pas été actualisé : "+routeUpdate.error.message);
     void Linking.openURL(url).catch(()=>Alert.alert("Navigation","Impossible d'ouvrir l'application de navigation."));
   };
 
@@ -390,7 +408,7 @@ export default function App() {
             <Text style={s.detail}>{item.recipient_phone} • {item.city}</Text><Text style={s.detail}>{item.delivery_address}</Text>
             <Text style={s.status}>{statuses[item.status]??item.status}</Text>
             {routeStops[item.id]&&<Text style={s.routeOrder}>Arrêt {routeStops[item.id].position} • {routeStops[item.id].routeName}</Text>}
-            {routeStops[item.id]&&routeStops[item.id].position===1&&<Pressable style={s.secondaryButton} onPress={()=>openRouteNavigation(routeStops[item.id].routeId)}><Text style={s.secondaryButtonText}>Ouvrir ma tournée dans Maps</Text></Pressable>}
+            {routeStops[item.id]&&routeStops[item.id].position===1&&<Pressable style={s.secondaryButton} onPress={()=>void openRouteNavigation(routeStops[item.id].routeId)}><Text style={s.secondaryButtonText}>Ouvrir ma tournée dans Maps</Text></Pressable>}
             {item.status!=="delivered"&&item.status!=="returned"&&item.status!=="cancelled"&&<Pressable style={s.button} onPress={()=>openDeliveryProof(item)}>
               <Text style={s.buttonText}>Confirmer la livraison + preuve</Text>
             </Pressable>}
