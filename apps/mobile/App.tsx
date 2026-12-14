@@ -248,7 +248,7 @@ export default function App() {
     const destination=ordered[ordered.length-1].address;
     const middle=ordered.slice(route.start_address?0:1,-1).map(stop=>stop.address);
     const url="https://www.google.com/maps/dir/?api=1&origin="+encodeURIComponent(origin)+"&destination="+encodeURIComponent(destination)+(middle.length?"&waypoints="+encodeURIComponent(middle.join("|")):"")+"&travelmode=driving";
-    try{await Linking.openURL(url);}catch(e:any){Alert.alert("Navigation",e?.message??"Impossible d'ouvrir la navigation.");}
+    try{const {error}=await supabase.from("delivery_routes").update({status:"in_progress"}).eq("id",route.id);if(error)Alert.alert("Tournée",error.message);await Linking.openURL(url);}catch(e:any){Alert.alert("Navigation",e?.message??"Impossible d'ouvrir la navigation.");}
   };
 
   useEffect(()=>{void loadShipments();},[loadShipments]);
@@ -358,7 +358,6 @@ export default function App() {
             <Text style={s.tracking}>{item.tracking_code}</Text><Text style={s.recipient}>{item.recipient_name}</Text>
             <Text style={s.detail}>{item.recipient_phone} • {item.city}</Text><Text style={s.detail}>{item.delivery_address}</Text>
             <Text style={s.status}>{statuses[item.status]??item.status}</Text>
-            {routeStops[item.id]&&routeStops[item.id].position===1&&<Pressable style={s.secondaryButton} onPress={()=>void openRouteNavigation(routeStops[item.id].routeId)}><Text style={s.secondaryButtonText}>Ouvrir ma tournée dans Maps</Text></Pressable>}
             {item.status!=="delivered"&&item.status!=="returned"&&item.status!=="cancelled"&&<Pressable style={s.button} onPress={()=>openDeliveryProof(item)}>
               <Text style={s.buttonText}>Confirmer la livraison + preuve</Text>
             </Pressable>}
