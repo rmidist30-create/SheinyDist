@@ -75,6 +75,13 @@ export default function App() {
   const [expenseDescription,setExpenseDescription]=useState("");
   const [expenseRows,setExpenseRows]=useState<any[]>([]);
   const [savingExpense,setSavingExpense]=useState(false);
+  const [cashRows,setCashRows]=useState<any[]>([]);
+  const [remittanceAmount,setRemittanceAmount]=useState("");
+  const [remittanceNotes,setRemittanceNotes]=useState("");
+  const [remittanceMethod,setRemittanceMethod]=useState("cash");
+  const [savingRemittance,setSavingRemittance]=useState(false);
+  const [cashCollected,setCashCollected]=useState(false);
+
   const [remittanceAmount,setRemittanceAmount]=useState("");
   const [remittanceReference,setRemittanceReference]=useState("");
   const [remittanceNotes,setRemittanceNotes]=useState("");
@@ -128,9 +135,25 @@ export default function App() {
     setSavingRemittance(false);
   };
 
+  const loadCash=useCallback(async()=>{
+    if(!session?.user?.id||role!=="courier")return;
+    const {data,error}=await supabase.from("cash_transactions").select("id,transaction_type,amount,payment_method,status,notes,recorded_at,shipment_id").eq("courier_id",session.user.id).order("recorded_at",{ascending:false}).limit(20);
+    if(error)Alert.alert("Caisse",error.message);else setCashRows(data??[]);
+  },[session,role]);
+  const submitRemittance=async()=>{
+    const amount=Number(remittanceAmount.replace(",","."));
+    if(!Number.isFinite(amount)||amount<=0){Alert.alert("Montant invalide","Saisissez un montant supérieur à zéro.");return;}
+    if(!session?.user?.id)return;
+    setSavingRemittance(true);
+    const {error}=await supabase.from("cash_transactions").insert({courier_id:session.user.id,transaction_type:"remittance",shipment_id:null,amount,currency:"MAD",payment_method:remittanceMethod,status:"pending",notes:remittanceNotes.trim()||null});
+    if(error)Alert.alert("Remise impossible",error.message);
+    else{setRemittanceAmount("");setRemittanceNotes("");Alert.alert("Remise enregistrée","La remise de fonds a été envoyée à l'administration pour confirmation.");await loadCash();}
+    setSavingRemittance(false);
+  };
+
   const openDeliveryProof=(shipment:Shipment)=>{
     setProofShipment(shipment);setProofRecipient(shipment.recipient_name??"");setProofNote("");
-    setProofPhoto(null);setProofSignature([]);setProofGps(null);
+    setProofPhoto(null);setProofSignature([]);setProofGps(null);setCashCollected(false);
   };
   const takeDeliveryPhoto=async()=>{
     const permission=await ImagePicker.requestCameraPermissionsAsync();
@@ -281,6 +304,7 @@ export default function App() {
   useEffect(()=>{void loadShipments();},[loadShipments]);
   useEffect(()=>{void loadCourierRoutes();},[loadCourierRoutes]);
   useEffect(()=>{void loadExpenses();},[loadExpenses]);
+  useEffect(()=>{void loadCash();},[loadCash]);
   useEffect(()=>{void loadRemittances();},[loadRemittances]);
 
   const orderedShipments=[...shipments].sort((a,b)=>(routeStops[a.id]?.position??9999)-(routeStops[b.id]?.position??9999));
@@ -357,6 +381,24 @@ export default function App() {
           </View>)}
         </ScrollView>
 
+
+        <View style={s.card}>
+          <Text style={s.heading}>Remise de fonds</Text>
+          <Text style={s.sub}>Déclarez l'argent remis à l'administration. La remise sera confirmée par le responsable.</Text>
+          <TextInput style={s.input} placeholder="Montant remis en MAD" keyboardType="decimal-pad" value={remittanceAmount} onChangeText={setRemittanceAmount}/>
+          <View style={s.categoryWrap}>
+            <Pressable style={[s.categoryChip,remittanceMethod==="cash"&&s.categoryChipActive]} onPress={()=>setRemittanceMethod("cash")}><Text style={[s.categoryText,remittanceMethod==="cash"&&s.categoryTextActive]}>Espèces</Text></Pressable>
+            <Pressable style={[s.categoryChip,remittanceMethod==="bank_transfer"&&s.categoryChipActive]} onPress={()=>setRemittanceMethod("bank_transfer")}><Text style={[s.categoryText,remittanceMethod==="bank_transfer"&&s.categoryTextActive]}>Virement</Text></Pressable>
+          </View>
+          <TextInput style={s.input} placeholder="Référence / remarque (facultatif)" value={remittanceNotes} onChangeText={setRemittanceNotes}/>
+          <Pressable style={s.button} disabled={savingRemittance} onPress={()=>void submitRemittance()}><Text style={s.buttonText}>{savingRemittance?"Envoi…":"Déclarer la remise"}</Text></Pressable>
+          <View style={s.headingRow}><Text style={s.recipient}>Historique de caisse</Text><Pressable onPress={()=>void loadCash()}><Text style={s.link}>Actualiser</Text></Pressable></View>
+          {cashRows.length===0?<Text style={s.empty}>Aucune opération de caisse.</Text>:cashRows.map(row=><View key={row.id} style={s.expenseItem}>
+            <Text style={s.recipient}>{row.transaction_type==="collection"?"Encaissement colis":"Remise de fonds"} · {Number(row.amount).toFixed(2)} MAD</Text>
+            <Text style={s.detail}>{new Date(row.recorded_at).toLocaleString("fr-FR")} · {row.status==="pending"?"En attente":row.status==="confirmed"?"Confirmé":"Refusé"}</Text>
+            {!!row.notes&&<Text style={s.detail}>{row.notes}</Text>}
+          </View>)}
+        </View>
         <View style={s.headingRow}><Text style={s.heading}>Ma tournée</Text><Pressable onPress={()=>void loadCourierRoutes()}><Text style={s.link}>Actualiser</Text></Pressable></View>
         {courierRoutes.length===0?<Text style={s.empty}>Aucune tournée active ne vous est attribuée.</Text>:courierRoutes.map(route=>{
           const routeStops=courierRouteStops.filter(stop=>stop.route_id===route.id).sort((a,b)=>a.position-b.position);
@@ -429,6 +471,7 @@ export default function App() {
           <Text style={s.fieldLabel}>Photo du colis remis *</Text>
           {proofPhoto?<Image source={{uri:proofPhoto}} style={s.proofImage}/>:<Text style={s.info}>Aucune photo prise pour le moment.</Text>}
           <Pressable style={s.secondaryButton} onPress={()=>void takeDeliveryPhoto()}><Text style={s.secondaryButtonText}>{proofPhoto?"Reprendre la photo":"Ouvrir la caméra"}</Text></Pressable>
+          {Number(proofShipment.cod_amount)>0&&<Pressable style={s.cashToggle} onPress={()=>setCashCollected(value=>!value)}><Text style={s.cashToggleText}>{cashCollected?"☑":"☐"} J'ai encaissé le paiement à la livraison ({Number(proofShipment.cod_amount).toFixed(2)} MAD)</Text></Pressable>}
           <Text style={s.fieldLabel}>Signature du destinataire *</Text>
           <SignaturePad paths={proofSignature} onChange={setProofSignature}/>
           <Pressable onPress={()=>setProofSignature([])}><Text style={s.link}>Effacer la signature</Text></Pressable>
@@ -453,6 +496,8 @@ const s = StyleSheet.create({
  list:{gap:12,paddingBottom:30},shipment:{backgroundColor:"#fff",padding:16,borderRadius:14,gap:6},tracking:{fontSize:12,fontWeight:"800",color:"#16794b"},
  recipient:{fontSize:17,fontWeight:"700",color:"#17231d"},detail:{fontSize:13,color:"#475569"},status:{fontSize:12,fontWeight:"700",color:"#16794b",marginTop:4},
  categoryWrap:{flexDirection:"row",flexWrap:"wrap",gap:7},categoryChip:{borderWidth:1,borderColor:"#d7e2da",borderRadius:18,paddingVertical:7,paddingHorizontal:10},categoryChipActive:{backgroundColor:"#e8f6ed",borderColor:"#16794b"},categoryText:{fontSize:12,color:"#475569",fontWeight:"600"},categoryTextActive:{color:"#16794b"},expenseItem:{backgroundColor:"#fff",padding:13,borderRadius:12,gap:4},expenseRejected:{fontSize:12,color:"#b42318"},
+ cashToggle:{backgroundColor:"#f3f7f4",borderRadius:10,padding:12,marginTop:5},
+ cashToggleText:{color:"#17231d",fontSize:13,fontWeight:"700"},
  routeAction:{alignSelf:"flex-start",borderWidth:1,borderColor:"#16794b",borderRadius:8,paddingVertical:7,paddingHorizontal:10,marginTop:5},
  routeActionText:{color:"#16794b",fontSize:12,fontWeight:"700"},
  subheading:{fontSize:15,fontWeight:"700",color:"#17231d"},
