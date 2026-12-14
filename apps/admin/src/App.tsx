@@ -15,6 +15,7 @@ const statuses = [
  ["delivery_failed","Échec de livraison"],["returned","Retourné"],["cancelled","Annulé"]
 ];
 const statusName = (value:string) => statuses.find(([key])=>key===value)?.[1] ?? value;
+const escapeHtml = (value: unknown) => String(value ?? "").replace(/[&<>"']/g, char => ({ "&":"&amp;", "<":"&lt;", ">":"&gt;", '"':"&quot;", "'":"&#39;" }[char] ?? char));
 
 export default function App() {
  const [email,setEmail]=useState(""); const [password,setPassword]=useState("");
@@ -61,6 +62,23 @@ export default function App() {
   const {error}=await supabase.from("shipments").delete().eq("id",s.id);
   if(error)setError(error.message);else await loadData();
  };
+ const printDeliveryNote=(s:Shipment)=>{
+  const printWindow=window.open("","_blank","width=900,height=700");
+  if(!printWindow){setError("Autorisez les fenêtres pop-up pour imprimer le bon de livraison.");return;}
+  const field=(label:string,value:unknown)=>`<div class="field"><span>${label}</span><strong>${escapeHtml(value||"—")}</strong></div>`;
+  printWindow.document.write(`<!doctype html><html lang="fr"><head><meta charset="utf-8"><title>Bon de livraison ${escapeHtml(s.tracking_code)}</title><style>
+  *{box-sizing:border-box}body{font-family:Arial,sans-serif;color:#17231d;margin:0;padding:32px}.sheet{max-width:800px;margin:auto;border:1px solid #ccd7cf;padding:28px}.top{display:flex;justify-content:space-between;align-items:flex-start;border-bottom:3px solid #16794b;padding-bottom:18px}.brand{font-size:26px;font-weight:800;color:#16794b}.subtitle{color:#647568;margin-top:5px}.tracking{text-align:right;font-size:18px;font-weight:bold}.title{text-align:center;font-size:22px;margin:24px 0;text-transform:uppercase;letter-spacing:1px}.grid{display:grid;grid-template-columns:1fr 1fr;gap:12px 24px}.field{padding:10px 0;border-bottom:1px solid #e5ebe6}.field span{display:block;font-size:11px;text-transform:uppercase;color:#647568;margin-bottom:5px}.field strong{font-size:14px}.section{font-weight:bold;color:#16794b;margin:22px 0 4px}.amounts{margin-top:20px;background:#f3f7f4;padding:14px;display:flex;justify-content:space-between}.signature{display:grid;grid-template-columns:1fr 1fr;gap:40px;margin-top:55px}.sign{border-top:1px solid #66736a;padding-top:9px;text-align:center;font-size:12px}.foot{margin-top:28px;text-align:center;color:#647568;font-size:11px}@media print{body{padding:0}.sheet{border:0;max-width:none;padding:10mm}@page{size:A4;margin:12mm}}</style></head><body><main class="sheet">
+  <div class="top"><div><div class="brand">SheinyDist</div><div class="subtitle">Service de livraison</div></div><div class="tracking">N° de suivi<br>${escapeHtml(s.tracking_code)}</div></div>
+  <div class="title">Bon de livraison</div><div class="section">Informations de l'expédition</div><div class="grid">
+  ${field("Date",new Date(s.created_at).toLocaleDateString("fr-FR"))}${field("Statut",statusName(s.status))}
+  ${field("Expéditeur",s.sender_name)}${field("Téléphone expéditeur",s.sender_phone)}
+  ${field("Adresse de collecte",s.pickup_address)}${field("Destinataire",s.recipient_name)}
+  ${field("Téléphone destinataire",s.recipient_phone)}${field("Ville",s.city)}
+  ${field("Adresse de livraison",s.delivery_address)}${field("Description du colis",s.description)}
+  </div><div class="amounts"><div><small>Montant à encaisser</small><br><strong>${Number(s.cod_amount||0).toFixed(2)} MAD</strong></div><div><small>Frais de livraison</small><br><strong>${Number(s.delivery_fee||0).toFixed(2)} MAD</strong></div></div>
+  <div class="signature"><div class="sign">Signature de l'expéditeur</div><div class="sign">Signature du destinataire</div></div><div class="foot">Document généré par SheinyDist • Conservez ce bon pour le suivi de l'expédition.</div></main></body></html>`);
+  printWindow.document.close();printWindow.focus();printWindow.print();
+ };
  if(!user)return <main className="login"><form className="panel" onSubmit={login}><h1>SheinyDist</h1><p>Administration</p><label>E-mail<input type="email" required value={email} onChange={e=>setEmail(e.target.value)}/></label><label>Mot de passe<input type="password" required value={password} onChange={e=>setPassword(e.target.value)}/></label><button>Se connecter</button>{error&&<p className="error">{error}</p>}</form></main>;
  if(role!=="admin")return <main className="login"><section className="panel"><h2>Accès réservé</h2><p>Ce compte ne possède pas le rôle administrateur.</p><button onClick={()=>supabase.auth.signOut()}>Se déconnecter</button></section></main>;
  const visible=shipments.filter(s=>[s.tracking_code,s.recipient_name,s.recipient_phone,s.city].join(" ").toLowerCase().includes(search.toLowerCase()));
@@ -76,7 +94,7 @@ export default function App() {
    <button type="submit" disabled={loading||customers.length===0}>{loading?"Enregistrement…":"Créer le colis"}</button>
   </form>}
   <section className="list-panel"><div className="list-toolbar"><h3>Liste des colis</h3><input className="search" placeholder="Rechercher un colis…" value={search} onChange={e=>setSearch(e.target.value)}/><button className="secondary" onClick={()=>void loadData()}>Actualiser</button></div>
-  {loading?<p className="muted">Chargement…</p>:visible.length===0?<p className="muted empty">Aucun colis trouvé.</p>:<div className="table-wrap"><table><thead><tr><th>Suivi</th><th>Destinataire</th><th>Ville</th><th>Date</th><th>Statut</th><th>Actions</th></tr></thead><tbody>{visible.map(s=><tr key={s.id}><td><strong>{s.tracking_code}</strong></td><td>{s.recipient_name}<small>{s.recipient_phone}</small></td><td>{s.city}</td><td>{new Date(s.created_at).toLocaleDateString("fr-FR")}</td><td><select className="status-select" value={s.status} onChange={e=>void changeStatus(s,e.target.value)}>{statuses.map(([k,v])=><option key={k} value={k}>{v}</option>)}</select></td><td><button className="danger" onClick={()=>void deleteShipment(s)}>Supprimer</button></td></tr>)}</tbody></table></div>}
+  {loading?<p className="muted">Chargement…</p>:visible.length===0?<p className="muted empty">Aucun colis trouvé.</p>:<div className="table-wrap"><table><thead><tr><th>Suivi</th><th>Destinataire</th><th>Ville</th><th>Date</th><th>Statut</th><th>Actions</th></tr></thead><tbody>{visible.map(s=><tr key={s.id}><td><strong>{s.tracking_code}</strong></td><td>{s.recipient_name}<small>{s.recipient_phone}</small></td><td>{s.city}</td><td>{new Date(s.created_at).toLocaleDateString("fr-FR")}</td><td><select className="status-select" value={s.status} onChange={e=>void changeStatus(s,e.target.value)}>{statuses.map(([k,v])=><option key={k} value={k}>{v}</option>)}</select></td><td><div className="row-actions"><button className="print-button" onClick={()=>printDeliveryNote(s)}>Imprimer le bon</button><button className="danger" onClick={()=>void deleteShipment(s)}>Supprimer</button></div></td></tr>)}</tbody></table></div>}
   </section>
  </main>;
 }
