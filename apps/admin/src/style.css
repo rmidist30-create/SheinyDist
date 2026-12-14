@@ -63,3 +63,16 @@
 .finance-stats strong{font-size:21px;color:#16794b}
 .finance-filter{display:flex;justify-content:flex-end;margin:12px 0}
 .finance-note{font-size:12px;line-height:1.5;margin-top:14px}
+
+
+.cash-panel{margin-top:24px;background:#fff;padding:22px;border-radius:14px}
+.cash-panel h2{margin:0 0 5px;font-size:22px}
+.cash-stats{display:grid;grid-template-columns:repeat(auto-fit,minmax(180px,1fr));gap:12px;margin:16px 0}
+.cash-stats article{background:#f5f8f6;border:1px solid #e5ece7;border-radius:10px;padding:14px;display:grid;gap:7px}
+.cash-stats span{font-size:13px;color:#647568}.cash-stats strong{font-size:20px;color:#16794b}
+.cash-filter{display:flex;justify-content:flex-end;margin:12px 0}
+.cash-filter label{display:flex;align-items:center;gap:10px}
+.cash-state{display:inline-block;border-radius:18px;padding:5px 9px;font-size:12px;font-weight:700;background:#fff4d6;color:#805b12}
+.cash-state.confirmed{background:#e8f6ed;color:#16794b}.cash-state.rejected{background:#fff0ef;color:#b42318}
+.cash-panel td small{display:block;white-space:normal;max-width:180px;color:#647568;margin-top:4px}
+@media(max-width:680px){.cash-panel{padding:16px 12px}.cash-filter{justify-content:stretch}.cash-filter label{width:100%;justify-content:space-between}}
