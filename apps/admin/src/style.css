@@ -47,3 +47,9 @@
 .route-stops select{max-width:130px;font-size:12px}
 .route-actions{flex-wrap:wrap}
 @media(max-width:680px){.operations-panel{padding:16px 12px}.route-form,.route-selection{grid-template-columns:1fr}.route-start{grid-column:auto}.route-card-head{align-items:flex-start;flex-direction:column}.route-stops li{align-items:flex-start;flex-direction:column}.route-stops select{max-width:none;width:100%}.route-actions button{flex:1}}
+
+.stop-description{display:grid;gap:4px;min-width:0;flex:1}
+.stop-controls{display:flex;align-items:center;gap:8px;flex-wrap:wrap}
+.stop-order{display:flex;gap:4px}
+.stop-order button{min-width:34px;padding:6px 9px;font-size:16px;line-height:1}
+@media(max-width:680px){.stop-controls{width:100%;justify-content:space-between}.stop-order button{min-width:42px}}
