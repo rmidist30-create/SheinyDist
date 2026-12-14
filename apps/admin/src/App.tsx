@@ -7,6 +7,7 @@ import CouriersPanel from "./CouriersPanel";
 import PickupsPanel from "./PickupsPanel";
 import RoutesPanel from "./RoutesPanel";
 import OperationsPanel from "./OperationsPanel";
+import CashPanel from "./CashPanel";
 import FinancePanel from "./FinancePanel";
 
 type Customer = { id: string; full_name: string | null; phone: string | null };
@@ -154,6 +155,7 @@ export default function App() {
   <PickupsPanel />
   <CouriersPanel />
   <ExpensesPanel />
+  <CashPanel />
   <OperationsPanel />
   <FinancePanel />
  </main>;
