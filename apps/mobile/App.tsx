@@ -2,6 +2,7 @@ import React, { useCallback, useEffect, useState } from "react";
 import { ActivityIndicator, Alert, Image, Linking, PanResponder, Pressable, SafeAreaView, ScrollView, StyleSheet, Text, TextInput, View } from "react-native";
 import Svg, { Path } from "react-native-svg";
 import * as ImagePicker from "expo-image-picker";
+import { CameraView, useCameraPermissions } from "expo-camera";
 import * as Location from "expo-location";
 import { StatusBar } from "expo-status-bar";
 import * as Print from "expo-print";
@@ -80,6 +81,10 @@ export default function App() {
   const [remittanceMethod,setRemittanceMethod]=useState("cash");
   const [savingRemittance,setSavingRemittance]=useState(false);
   const [cashCollected,setCashCollected]=useState(false);
+  const [showScanner,setShowScanner]=useState(false);
+  const [scanLocked,setScanLocked]=useState(false);
+  const [scanResult,setScanResult]=useState<Shipment|null>(null);
+  const [cameraPermission,requestCameraPermission]=useCameraPermissions();
 
 
 
@@ -125,6 +130,45 @@ export default function App() {
     if(error)Alert.alert("Remise impossible",error.message);
     else{setRemittanceAmount("");setRemittanceNotes("");Alert.alert("Remise enregistrée","La remise de fonds a été envoyée à l'administration pour confirmation.");await loadCash();}
     setSavingRemittance(false);
+  };
+
+  const openBarcodeScanner=async()=>{
+    setScanLocked(false);setScanResult(null);
+    if(!cameraPermission?.granted){
+      const permission=await requestCameraPermission();
+      if(!permission.granted){Alert.alert("Autorisation caméra","Autorisez la caméra pour scanner les codes des colis.");return;}
+    }
+    setShowScanner(true);
+  };
+  const handleBarcodeScanned=async({data}:{data:string})=>{
+    if(scanLocked)return;
+    setScanLocked(true);setShowScanner(false);
+    const match=data.toUpperCase().match(/SH-[A-Z0-9]+/);
+    const code=(match?.[0]||data.trim()).toUpperCase();
+    if(!code){Alert.alert("Code vide","Le code scanné ne contient aucune référence.");return;}
+    const {data:row,error}=await supabase.from("shipments")
+      .select("id,tracking_code,assigned_courier_id,sender_name,sender_phone,pickup_address,recipient_name,recipient_phone,delivery_address,city,description,cod_amount,delivery_fee,status,created_at")
+      .eq("tracking_code",code).maybeSingle();
+    if(error){Alert.alert("Recherche impossible",error.message);return;}
+    if(!row){Alert.alert("Colis introuvable","Aucun colis attribué à votre compte ne correspond au code "+code+".");return;}
+    setScanResult(row as Shipment);
+  };
+  const advanceScannedShipment=async()=>{
+    if(!scanResult||!session?.user?.id)return;
+    const nextStatus:Record<string,string>={created:"picked_up",pickup_scheduled:"picked_up",picked_up:"at_depot",at_depot:"out_for_delivery"};
+    const next=nextStatus[scanResult.status];
+    if(!next){Alert.alert("Action indisponible","Ce colis ne peut pas avancer automatiquement à partir de son statut actuel.");return;}
+    const {data,error}=await supabase.from("shipments").update({status:next})
+      .eq("id",scanResult.id).eq("assigned_courier_id",session.user.id).select("id").maybeSingle();
+    if(error){Alert.alert("Mise à jour impossible",error.message);return;}
+    if(!data){Alert.alert("Colis non attribué","Ce colis n'est plus affecté à votre compte.");return;}
+    const event=await supabase.from("shipment_events").insert({
+      shipment_id:scanResult.id,actor_id:session.user.id,status:next,
+      note:"Statut mis à jour après scan du code colis."
+    });
+    if(event.error)Alert.alert("Historique", "Statut modifié, mais l'historique n'a pas été ajouté : "+event.error.message);
+    setScanResult(null);await loadShipments();
+    Alert.alert("Colis mis à jour","Nouveau statut : "+(statuses[next]??next));
   };
 
   const openDeliveryProof=(shipment:Shipment)=>{
@@ -352,7 +396,7 @@ export default function App() {
             <Pressable style={s.button} onPress={()=>void openCourierRoute(route)}><Text style={s.buttonText}>Ouvrir la navigation</Text></Pressable>
           </View>;
         })}
-                <View style={s.headingRow}><Text style={s.heading}>Mes colis</Text><Pressable onPress={()=>void loadShipments()}><Text style={s.link}>{refreshing?"Actualisation…":"Actualiser"}</Text></Pressable></View>
+                <View style={s.headingRow}><Text style={s.heading}>Mes colis</Text><View style={{flexDirection:"row",alignItems:"center"}}><Pressable onPress={()=>void openBarcodeScanner()}><Text style={s.link}>Scanner</Text></Pressable><Pressable onPress={()=>void loadShipments()}><Text style={s.link}>{refreshing?"Actualisation…":"Actualiser"}</Text></Pressable></View></View>
         <ScrollView contentContainerStyle={s.list}>
           {shipments.length===0?<Text style={s.empty}>Aucun colis ne vous est attribué pour le moment.</Text>:shipments.map(item=><View key={item.id} style={s.shipment}>
             <Text style={s.tracking}>{item.tracking_code}</Text><Text style={s.recipient}>{item.recipient_name}</Text>
@@ -369,6 +413,27 @@ export default function App() {
       </> : <View style={s.card}><Text style={s.heading}>Espace livreur</Text><Text style={s.info}>Ce compte n'a pas le rôle livreur. Connectez-vous avec un compte livreur pour voir les colis attribués.</Text></View>}
     </View>}
 
+      {showScanner&&<View style={s.scannerOverlay}>
+        <View style={s.scannerHeader}><Text style={s.scannerTitle}>Scanner un colis</Text><Pressable onPress={()=>setShowScanner(false)}><Text style={s.scannerClose}>Fermer</Text></Pressable></View>
+        <Text style={s.scannerInstruction}>Placez le code-barres ou le QR code dans le cadre.</Text>
+        <CameraView style={s.scannerCamera} facing="back" onBarcodeScanned={scanLocked?undefined:handleBarcodeScanned}
+          barcodeScannerSettings={{barcodeTypes:["qr","code128","code39","ean13","ean8","upc_a","upc_e","itf14","pdf417"]}}/>
+        <Text style={s.scannerInstruction}>Le colis doit être attribué à votre compte livreur.</Text>
+      </View>}
+      {scanResult&&<View style={s.modalOverlay}>
+        <View style={s.proofModal}>
+          <Text style={s.heading}>Colis reconnu</Text>
+          <Text style={s.tracking}>{scanResult.tracking_code}</Text>
+          <Text style={s.recipient}>{scanResult.recipient_name}</Text>
+          <Text style={s.detail}>{scanResult.recipient_phone} • {scanResult.city}</Text>
+          <Text style={s.detail}>{scanResult.delivery_address}</Text>
+          <Text style={s.status}>Statut : {statuses[scanResult.status]??scanResult.status}</Text>
+          {scanResult.status==="out_for_delivery"?
+            <Pressable style={s.button} onPress={()=>{const item=scanResult;setScanResult(null);openDeliveryProof(item);}}><Text style={s.buttonText}>Ouvrir la preuve de livraison</Text></Pressable>:
+            <Pressable style={s.button} onPress={()=>void advanceScannedShipment()}><Text style={s.buttonText}>Faire avancer le colis</Text></Pressable>}
+          <Pressable style={s.cancelButton} onPress={()=>setScanResult(null)}><Text style={s.link}>Fermer</Text></Pressable>
+        </View>
+      </View>}
       {proofShipment&&<View style={s.modalOverlay}>
         <ScrollView style={s.proofModal} contentContainerStyle={{gap:10}}>
           <Text style={s.heading}>Preuve de livraison</Text>
@@ -422,6 +487,13 @@ const s = StyleSheet.create({
  signaturePad:{height:140,borderWidth:1,borderColor:"#aab8ad",borderRadius:10,backgroundColor:"#fff",overflow:"hidden",justifyContent:"center"},
  signatureHint:{position:"absolute",alignSelf:"center",color:"#94a39a"},
  modalOverlay:{position:"absolute",top:0,left:0,right:0,bottom:0,backgroundColor:"rgba(0,0,0,0.48)",justifyContent:"center",padding:10,zIndex:10},
+ scannerOverlay:{position:"absolute",top:0,left:0,right:0,bottom:0,backgroundColor:"#101c16",padding:18,zIndex:30,justifyContent:"center",gap:16},
+ scannerHeader:{flexDirection:"row",alignItems:"center",justifyContent:"space-between"},
+ scannerTitle:{color:"#fff",fontSize:22,fontWeight:"800"},
+ scannerClose:{color:"#bde8ca",fontWeight:"700",padding:10},
+ scannerInstruction:{color:"#e1eee5",fontSize:14,textAlign:"center",lineHeight:20},
+ scannerCamera:{width:"100%",height:420,borderRadius:16,overflow:"hidden"},
+
  proofModal:{maxHeight:"95%",backgroundColor:"#fff",borderRadius:18,padding:18},
  fieldLabel:{fontSize:13,fontWeight:"700",color:"#34463a",marginTop:4},
  proofImage:{width:"100%",height:190,borderRadius:12,resizeMode:"cover"},
