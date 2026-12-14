@@ -33,7 +33,8 @@
           "microphonePermission": "SheinyDist n'utilise pas le microphone.",
           "recordAudioAndroid": false
         }
-      ]
+      ],
+      "expo-notifications"
     ]
   }
 }
