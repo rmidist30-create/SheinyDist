@@ -34,7 +34,13 @@
           "recordAudioAndroid": false
         }
       ],
-      "expo-notifications"
+      [
+        "expo-notifications",
+        {
+          "defaultChannel": "default",
+          "enableBackgroundRemoteNotifications": false
+        }
+      ]
     ]
   }
 }
