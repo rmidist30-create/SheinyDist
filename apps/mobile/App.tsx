@@ -75,6 +75,12 @@ export default function App() {
   const [expenseDescription,setExpenseDescription]=useState("");
   const [expenseRows,setExpenseRows]=useState<any[]>([]);
   const [savingExpense,setSavingExpense]=useState(false);
+  const [remittanceAmount,setRemittanceAmount]=useState("");
+  const [remittanceReference,setRemittanceReference]=useState("");
+  const [remittanceNotes,setRemittanceNotes]=useState("");
+  const [remittances,setRemittances]=useState<any[]>([]);
+  const [savingRemittance,setSavingRemittance]=useState(false);
+
   const [proofShipment,setProofShipment]=useState<Shipment|null>(null);
   const [proofRecipient,setProofRecipient]=useState("");
   const [proofNote,setProofNote]=useState("");
@@ -101,6 +107,26 @@ export default function App() {
   };
 
 
+
+
+  const loadRemittances=useCallback(async()=>{
+    if(!session?.user?.id||role!=="courier")return;
+    const {data,error}=await supabase.from("courier_remittances").select("id,amount,status,reference,notes,rejection_reason,submitted_at,received_at").eq("courier_id",session.user.id).order("submitted_at",{ascending:false});
+    if(error)Alert.alert("Remises",error.message);else setRemittances(data??[]);
+  },[session,role]);
+  const submitRemittance=async()=>{
+    const amount=Number(remittanceAmount.replace(",","."));
+    if(!Number.isFinite(amount)||amount<=0){Alert.alert("Montant invalide","Saisissez un montant supérieur à zéro.");return;}
+    if(!session?.user?.id)return;
+    setSavingRemittance(true);
+    const {error}=await supabase.from("courier_remittances").insert({
+      courier_id:session.user.id,amount,currency:"MAD",status:"pending",
+      reference:remittanceReference.trim()||null,notes:remittanceNotes.trim()||null
+    });
+    if(error)Alert.alert("Remise impossible",error.message);
+    else {setRemittanceAmount("");setRemittanceReference("");setRemittanceNotes("");Alert.alert("Remise déclarée","Votre déclaration a été envoyée à l'administration pour vérification.");await loadRemittances();}
+    setSavingRemittance(false);
+  };
 
   const openDeliveryProof=(shipment:Shipment)=>{
     setProofShipment(shipment);setProofRecipient(shipment.recipient_name??"");setProofNote("");
@@ -239,6 +265,7 @@ export default function App() {
   useEffect(()=>{void loadShipments();},[loadShipments]);
   useEffect(()=>{void loadCourierRoutes();},[loadCourierRoutes]);
   useEffect(()=>{void loadExpenses();},[loadExpenses]);
+  useEffect(()=>{void loadRemittances();},[loadRemittances]);
 
   const orderedShipments=[...shipments].sort((a,b)=>(routeStops[a.id]?.position??9999)-(routeStops[b.id]?.position??9999));
   const openRouteNavigation=(routeId:string)=>{
@@ -329,6 +356,19 @@ export default function App() {
             <Pressable style={s.button} onPress={()=>void openCourierRoute(route)}><Text style={s.buttonText}>Ouvrir la navigation</Text></Pressable>
           </View>;
         })}
+        <View style={s.card}>
+          <Text style={s.heading}>Déclarer une remise à la caisse</Text>
+          <Text style={s.info}>Indiquez le montant en espèces remis à l'administration. La remise restera en attente jusqu'à sa vérification.</Text>
+          <TextInput style={s.input} placeholder="Montant remis (MAD)" keyboardType="decimal-pad" value={remittanceAmount} onChangeText={setRemittanceAmount}/>
+          <TextInput style={s.input} placeholder="Référence du reçu (facultatif)" value={remittanceReference} onChangeText={setRemittanceReference}/>
+          <TextInput style={s.input} placeholder="Remarque (facultatif)" value={remittanceNotes} onChangeText={setRemittanceNotes}/>
+          <Pressable style={s.button} disabled={savingRemittance} onPress={()=>void submitRemittance()}><Text style={s.buttonText}>{savingRemittance?"Envoi…":"Déclarer la remise"}</Text></Pressable>
+          <View style={s.headingRow}><Text style={s.subheading}>Historique des remises</Text><Pressable onPress={()=>void loadRemittances()}><Text style={s.link}>Actualiser</Text></Pressable></View>
+          {remittances.length===0?<Text style={s.empty}>Aucune remise déclarée.</Text>:remittances.map(row=><View key={row.id} style={s.remittanceRow}>
+            <View style={{flex:1}}><Text style={s.recipient}>{Number(row.amount).toFixed(2)} MAD</Text><Text style={s.detail}>{new Date(row.submitted_at).toLocaleString("fr-FR")}</Text>{!!row.rejection_reason&&<Text style={s.expenseRejected}>Motif : {row.rejection_reason}</Text>}</View>
+            <Text style={[s.routeStopState,row.status==="confirmed"&&s.routeStopDone]}>{row.status==="confirmed"?"Confirmée":row.status==="rejected"?"Refusée":"En attente"}</Text>
+          </View>)}
+        </View>
         <View style={s.headingRow}><Text style={s.heading}>Mes tournées</Text><Pressable onPress={()=>void loadCourierRoutes()}><Text style={s.link}>Actualiser</Text></Pressable></View>
         {courierRoutes.length===0?<Text style={s.empty}>Aucune tournée active ne vous est attribuée.</Text>:courierRoutes.map(route=>{
           const routeStops=courierRouteStops.filter(stop=>stop.route_id===route.id).sort((a,b)=>a.position-b.position);
@@ -397,6 +437,8 @@ const s = StyleSheet.create({
  categoryWrap:{flexDirection:"row",flexWrap:"wrap",gap:7},categoryChip:{borderWidth:1,borderColor:"#d7e2da",borderRadius:18,paddingVertical:7,paddingHorizontal:10},categoryChipActive:{backgroundColor:"#e8f6ed",borderColor:"#16794b"},categoryText:{fontSize:12,color:"#475569",fontWeight:"600"},categoryTextActive:{color:"#16794b"},expenseItem:{backgroundColor:"#fff",padding:13,borderRadius:12,gap:4},expenseRejected:{fontSize:12,color:"#b42318"},
  routeAction:{alignSelf:"flex-start",borderWidth:1,borderColor:"#16794b",borderRadius:8,paddingVertical:7,paddingHorizontal:10,marginTop:5},
  routeActionText:{color:"#16794b",fontSize:12,fontWeight:"700"},
+ subheading:{fontSize:15,fontWeight:"700",color:"#17231d"},
+ remittanceRow:{flexDirection:"row",alignItems:"center",gap:8,borderTopWidth:1,borderTopColor:"#edf1ee",paddingVertical:10},
  routeCard:{backgroundColor:"#fff",padding:15,borderRadius:14,gap:8,marginBottom:12},
  routeStop:{paddingVertical:8,borderTopWidth:1,borderTopColor:"#edf1ee",gap:3},
  routeStopTitle:{fontSize:13,fontWeight:"700",color:"#17231d"},
