@@ -83,9 +83,16 @@ export default function OperationsPanel(){
    }
    const {error:stopsError}=await supabase.from("delivery_route_stops").insert(routeStops);
    if(stopsError)throw stopsError;
-   const assigned=await Promise.all(selectedShipments.map(id=>supabase.from("shipments").update({assigned_courier_id:courierId}).eq("id",id)));
+   const assigned=await Promise.all(selectedShipments.map(id=>supabase.from("shipments").update({assigned_courier_id:courierId}).eq("id",id).select("id")));
    const failed=assigned.find(item=>item.error);
    if(failed?.error)throw failed.error;
+   if(assigned.some(item=>!item.data?.length))throw new Error("Un colis n'a pas pu être affecté au livreur sélectionné.");
+   const events=await Promise.all(selectedShipments.map(id=>{
+    const shipment=shipments.find(item=>item.id===id);
+    return supabase.from("shipment_events").insert({shipment_id:id,actor_id:userData.user?.id,status:shipment?.status??"created",note:"Colis affecté à la tournée "+route.name+"."});
+   }));
+   const eventFailed=events.find(item=>item.error);
+   if(eventFailed?.error)throw eventFailed.error;
    const accepted=await Promise.all(selectedPickups.map(id=>supabase.from("pickup_requests").update({status:"accepted",updated_at:new Date().toISOString()}).eq("id",id)));
    const pickupFailed=accepted.find(item=>item.error);
    if(pickupFailed?.error)throw pickupFailed.error;
