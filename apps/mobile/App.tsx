@@ -267,6 +267,21 @@ export default function App() {
     }finally{setProofBusy(false);}
   };
 
+  const loadNotifications=useCallback(async()=>{
+    if(!session?.user?.id){setNotifications([]);return;}
+    setNotificationsBusy(true);
+    const {data,error}=await supabase.from("notifications").select("id,title,body,notification_type,read_at,created_at").order("created_at",{ascending:false}).limit(15);
+    if(error)Alert.alert("Notifications",error.message);
+    else setNotifications((data??[]) as AppNotification[]);
+    setNotificationsBusy(false);
+  },[session]);
+  const markNotificationRead=async(id:string)=>{
+    const now=new Date().toISOString();
+    const {error}=await supabase.from("notifications").update({read_at:now}).eq("id",id);
+    if(error)Alert.alert("Notification",error.message);
+    else setNotifications(rows=>rows.map(row=>row.id===id?{...row,read_at:now}:row));
+  };
+
   useEffect(() => {
     supabase.auth.getSession().then(({ data }) => { setSession(data.session); setLoading(false); });
     const { data } = supabase.auth.onAuthStateChange((_event, next) => setSession(next));
@@ -329,6 +344,7 @@ export default function App() {
   };
 
   useEffect(()=>{void loadNotifications();},[loadNotifications]);
+  useEffect(()=>{void loadNotifications();},[loadNotifications]);
   useEffect(()=>{void loadShipments();},[loadShipments]);
   useEffect(()=>{void loadCourierRoutes();},[loadCourierRoutes]);
   useEffect(()=>{void loadExpenses();},[loadExpenses]);
@@ -376,6 +392,13 @@ export default function App() {
     </View> : <View style={s.app}>
       <View style={s.top}><View><Text style={s.brandLeft}>SheinyDist</Text><Text style={s.sub}>{role==="courier"?"Espace livreur":role==="customer"?"Espace client":"Application"}</Text></View>
       <Pressable onPress={()=>supabase.auth.signOut()}><Text style={s.link}>Déconnexion</Text></Pressable></View>
+      <View style={s.notificationCard}>
+        <View style={s.headingRow}><Text style={s.heading}>Notifications ({notifications.filter(item=>!item.read_at).length})</Text><Pressable onPress={()=>void loadNotifications()}><Text style={s.link}>{notificationsBusy?"Actualisation…":"Actualiser"}</Text></Pressable></View>
+        {notifications.length===0?<Text style={s.empty}>Aucune notification pour le moment.</Text>:notifications.slice(0,5).map(item=><View key={item.id} style={s.notificationItem}>
+          <View style={{flex:1}}><Text style={s.recipient}>{item.title}</Text><Text style={s.detail}>{item.body}</Text><Text style={s.detail}>{new Date(item.created_at).toLocaleString("fr-FR")}</Text></View>
+          {!item.read_at&&<Pressable onPress={()=>void markNotificationRead(item.id)}><Text style={s.link}>Lu</Text></Pressable>}
+        </View>)}
+      </View>
       {role==="inactive" ? <View style={s.card}><Text style={s.heading}>Compte désactivé</Text><Text style={s.info}>Votre accès livreur est temporairement désactivé. Contactez l’administration SheinyDist.</Text><Pressable style={s.button} onPress={()=>supabase.auth.signOut()}><Text style={s.buttonText}>Se déconnecter</Text></Pressable></View> : role==="courier" ? <>
         <View style={s.card}>
           <Text style={s.heading}>Déclarer une dépense</Text>
