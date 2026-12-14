@@ -31,8 +31,7 @@
         {
           "cameraPermission": "SheinyDist utilise la caméra pour scanner les codes des colis.",
           "microphonePermission": "SheinyDist n'utilise pas le microphone.",
-          "recordAudioAndroid": false,
-          "barcodeScannerEnabled": true
+          "recordAudioAndroid": false
         }
       ]
     ]
