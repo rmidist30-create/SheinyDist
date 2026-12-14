@@ -11,3 +11,5 @@
 .expense-status.approved{background:#e8f6ed;color:#16794b}.expense-status.rejected{background:#fff0ef;color:#b42318}
 .expense-reason{color:#b42318!important;white-space:normal;max-width:180px}
 @media(max-width:680px){.expense-filters{justify-content:stretch}.expense-filters label{width:100%;justify-content:space-between}}
+
+.couriers-panel{margin-top:22px}.couriers-panel .list-toolbar>div{margin-right:auto}.courier-counts{display:flex;gap:10px;flex-wrap:wrap;margin:12px 0}.courier-counts span{background:#f3f7f4;border:1px solid #e5ece7;border-radius:20px;padding:7px 12px;font-size:13px;color:#475569}.courier-state{display:inline-block;border-radius:20px;padding:5px 9px;font-size:12px;font-weight:700}.courier-state.active{background:#e8f6ed;color:#16794b}.courier-state.inactive{background:#fff0ef;color:#b42318}
