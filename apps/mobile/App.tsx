@@ -1,5 +1,8 @@
 import React, { useCallback, useEffect, useState } from "react";
-import { ActivityIndicator, Alert, Pressable, SafeAreaView, ScrollView, StyleSheet, Text, TextInput, View } from "react-native";
+import { ActivityIndicator, Alert, Image, PanResponder, Pressable, SafeAreaView, ScrollView, StyleSheet, Text, TextInput, View } from "react-native";
+import Svg, { Path } from "react-native-svg";
+import * as ImagePicker from "expo-image-picker";
+import * as Location from "expo-location";
 import { StatusBar } from "expo-status-bar";
 import * as Print from "expo-print";
 import * as Sharing from "expo-sharing";
@@ -19,6 +22,43 @@ const statuses: Record<string,string> = {
 };
 const esc=(v:unknown)=>String(v??"—").replace(/[&<>"']/g,c=>({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"}[c]??c));
 
+
+type SignaturePadProps = { paths: string[]; onChange: (paths: string[]) => void };
+function SignaturePad({ paths, onChange }: SignaturePadProps) {
+  const current = React.useRef("");
+  const responder = React.useRef(PanResponder.create({
+    onStartShouldSetPanResponder: () => true,
+    onMoveShouldSetPanResponder: () => true,
+    onPanResponderGrant: (event) => {
+      const { locationX, locationY } = event.nativeEvent;
+      current.current = `M ${locationX.toFixed(1)} ${locationY.toFixed(1)}`;
+      onChange([...paths, current.current]);
+    },
+    onPanResponderMove: (event) => {
+      const { locationX, locationY } = event.nativeEvent;
+      current.current += ` L ${locationX.toFixed(1)} ${locationY.toFixed(1)}`;
+      onChange([...paths.slice(0, -1), current.current]);
+    },
+    onPanResponderRelease: () => { current.current = ""; }
+  })).current;
+  return <View style={s.signaturePad} {...responder.panHandlers}>
+    <Svg width="100%" height="100%" viewBox="0 0 320 140">
+      {paths.map((path, index) => <Path key={index} d={path} stroke="#17231d" strokeWidth={2.5} fill="none" strokeLinecap="round" strokeLinejoin="round" />)}
+    </Svg>
+    {paths.length===0 && <Text style={s.signatureHint}>Signature du destinataire ici</Text>}
+  </View>;
+}
+function base64Ascii(input: string) {
+  const chars = "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/";
+  let output = "";
+  for (let i=0; i<input.length; i+=3) {
+    const a=input.charCodeAt(i), hasB=i+1<input.length, hasC=i+2<input.length;
+    const b=hasB?input.charCodeAt(i+1):0, c=hasC?input.charCodeAt(i+2):0;
+    output += chars[a>>2] + chars[((a&3)<<4)|(b>>4)] + (hasB?chars[((b&15)<<2)|(c>>6)]:"=") + (hasC?chars[c&63]:"=");
+  }
+  return output;
+}
+
 export default function App() {
   const [email, setEmail] = useState("");
   const [password, setPassword] = useState("");
@@ -33,6 +73,14 @@ export default function App() {
   const [expenseDescription,setExpenseDescription]=useState("");
   const [expenseRows,setExpenseRows]=useState<any[]>([]);
   const [savingExpense,setSavingExpense]=useState(false);
+  const [proofShipment,setProofShipment]=useState<Shipment|null>(null);
+  const [proofRecipient,setProofRecipient]=useState("");
+  const [proofNote,setProofNote]=useState("");
+  const [proofPhoto,setProofPhoto]=useState<string|null>(null);
+  const [proofSignature,setProofSignature]=useState<string[]>([]);
+  const [proofGps,setProofGps]=useState<{latitude:number;longitude:number}|null>(null);
+  const [proofBusy,setProofBusy]=useState(false);
+
   const expenseCategories=[["fuel","Carburant"],["maintenance","Entretien"],["toll","Péage"],["parking","Parking"],["phone","Téléphone"],["other","Autre"]];
   const loadExpenses=useCallback(async()=>{
     if(!session?.user?.id || role!=="courier") return;
@@ -139,6 +187,9 @@ export default function App() {
             <Text style={s.tracking}>{item.tracking_code}</Text><Text style={s.recipient}>{item.recipient_name}</Text>
             <Text style={s.detail}>{item.recipient_phone} • {item.city}</Text><Text style={s.detail}>{item.delivery_address}</Text>
             <Text style={s.status}>{statuses[item.status]??item.status}</Text>
+            {item.status!=="delivered"&&item.status!=="returned"&&item.status!=="cancelled"&&<Pressable style={s.button} onPress={()=>openDeliveryProof(item)}>
+              <Text style={s.buttonText}>Confirmer la livraison + preuve</Text>
+            </Pressable>}
             <Pressable style={s.button} disabled={pdfBusy===item.id} onPress={()=>void downloadPdf(item)}>
               <Text style={s.buttonText}>{pdfBusy===item.id?"Création du PDF…":"Télécharger / partager le bon PDF"}</Text>
             </Pressable>
@@ -158,5 +209,14 @@ const s = StyleSheet.create({
  list:{gap:12,paddingBottom:30},shipment:{backgroundColor:"#fff",padding:16,borderRadius:14,gap:6},tracking:{fontSize:12,fontWeight:"800",color:"#16794b"},
  recipient:{fontSize:17,fontWeight:"700",color:"#17231d"},detail:{fontSize:13,color:"#475569"},status:{fontSize:12,fontWeight:"700",color:"#16794b",marginTop:4},
  categoryWrap:{flexDirection:"row",flexWrap:"wrap",gap:7},categoryChip:{borderWidth:1,borderColor:"#d7e2da",borderRadius:18,paddingVertical:7,paddingHorizontal:10},categoryChipActive:{backgroundColor:"#e8f6ed",borderColor:"#16794b"},categoryText:{fontSize:12,color:"#475569",fontWeight:"600"},categoryTextActive:{color:"#16794b"},expenseItem:{backgroundColor:"#fff",padding:13,borderRadius:12,gap:4},expenseRejected:{fontSize:12,color:"#b42318"},
+ signaturePad:{height:140,borderWidth:1,borderColor:"#aab8ad",borderRadius:10,backgroundColor:"#fff",overflow:"hidden",justifyContent:"center"},
+ signatureHint:{position:"absolute",alignSelf:"center",color:"#94a39a",pointerEvents:"none"},
+ modalOverlay:{position:"absolute",top:0,left:0,right:0,bottom:0,backgroundColor:"rgba(0,0,0,0.48)",justifyContent:"center",padding:10,zIndex:10},
+ proofModal:{maxHeight:"95%",backgroundColor:"#fff",borderRadius:18,padding:18},
+ fieldLabel:{fontSize:13,fontWeight:"700",color:"#34463a",marginTop:4},
+ proofImage:{width:"100%",height:190,borderRadius:12,resizeMode:"cover"},
+ secondaryButton:{borderWidth:1,borderColor:"#16794b",padding:12,borderRadius:10,alignItems:"center"},
+ secondaryButtonText:{color:"#16794b",fontWeight:"700"},
+ cancelButton:{alignItems:"center",padding:8},
  empty:{color:"#647568",textAlign:"center",padding:30}
 });
