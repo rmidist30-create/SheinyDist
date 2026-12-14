@@ -86,3 +86,13 @@
 .return-state.refunded{background:#eaf1ff;color:#2456a6}
 .return-state.rejected{background:#fff0ef;color:#b42318}
 @media(max-width:680px){.returns-panel{padding:16px 12px}}
+
+.notifications-panel{margin-top:24px;background:#fff;padding:22px;border-radius:14px}
+.notifications-panel h2{margin:0 0 5px;font-size:22px}
+.notification-count{display:inline-block;background:#e8f6ed;color:#16794b;border-radius:18px;padding:6px 11px;font-size:12px;font-weight:700;margin:8px 0 12px}
+.notification-list{display:grid;gap:9px}
+.notification-item{display:flex;align-items:flex-start;justify-content:space-between;gap:14px;padding:13px;border:1px solid #e5ece7;border-radius:10px;background:#fbfcfb}
+.notification-item.unread{border-left:4px solid #16794b;background:#f5faf6}
+.notification-item p{margin:5px 0;color:#475569;font-size:13px}
+.notification-item small{color:#647568;font-size:11px}
+@media(max-width:680px){.notifications-panel{padding:16px 12px}.notification-item{flex-direction:column}}
