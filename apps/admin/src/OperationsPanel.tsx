@@ -131,10 +131,6 @@ export default function OperationsPanel(){
   <div className="operation-stats"><article><span>Collectes à traiter</span><strong>{pickups.length}</strong></article><article><span>Colis disponibles</span><strong>{shipments.length}</strong></article><article><span>Tournées actives</span><strong>{activeRoutes}</strong></article></div>
   {error&&<p className="error notice">{error}</p>}{message&&<p className="success notice">{message}</p>}
   <section className="operation-block">
-   <h3>Demandes de collecte des clients</h3>
-   {pickups.length===0?<p className="muted empty">Aucune demande de collecte en attente.</p>:<div className="table-wrap"><table><thead><tr><th>Client</th><th>Téléphone</th><th>Adresse</th><th>Date</th><th>État</th><th>Actions</th></tr></thead><tbody>{pickups.map(p=><tr key={p.id}><td>{p.contact_name}</td><td>{p.contact_phone}</td><td className="wrap-cell">{p.requested_address}, {p.city}</td><td>{p.requested_at?new Date(p.requested_at).toLocaleString("fr-FR"):"—"}</td><td><span className={"route-state "+p.status}>{pickupStatusLabel[p.status]??p.status}</span></td><td><div className="row-actions">{p.status==="pending"&&<button disabled={busy} onClick={()=>void updatePickup(p,"accepted")}>Accepter</button>}<button className="secondary" disabled={busy} onClick={()=>void updatePickup(p,"collected")}>Collectée</button><button className="danger" disabled={busy} onClick={()=>void updatePickup(p,"cancelled")}>Annuler</button></div></td></tr>)}</tbody></table></div>}
-  </section>
-  <section className="operation-block">
    <h3>Créer une tournée</h3>
    <div className="route-form">
     <label>Nom de la tournée<input value={routeName} onChange={e=>setRouteName(e.target.value)} /></label>
