@@ -16,7 +16,7 @@ type Shipment = {
   delivery_fee: number; status: string; created_at: string;
 };
 type CourierRoute = { id:string; name:string; route_date:string; status:string; start_address:string|null };
-type CourierRouteStop = { id:string; route_id:string; position:number; stop_type:string; address:string; contact_name:string|null; contact_phone:string|null; status:string };
+type CourierRouteStop = { id:string; route_id:string; shipment_id:string|null; pickup_request_id:string|null; position:number; stop_type:string; address:string; contact_name:string|null; contact_phone:string|null; status:string };
 const statuses: Record<string,string> = {
   created:"Créé", pickup_scheduled:"Collecte programmée", picked_up:"Enlevé",
   at_depot:"Au dépôt", out_for_delivery:"En livraison", delivered:"Livré",
@@ -187,7 +187,7 @@ export default function App() {
     if(error){Alert.alert("Tournées",error.message);return;}
     const rows=(data??[]) as CourierRoute[];setCourierRoutes(rows);
     if(rows.length===0){setCourierRouteStops([]);return;}
-    const {data:stopRows,error:stopError}=await supabase.from("delivery_route_stops").select("id,route_id,position,stop_type,address,contact_name,contact_phone,status").in("route_id",rows.map(route=>route.id)).order("position");
+    const {data:stopRows,error:stopError}=await supabase.from("delivery_route_stops").select("id,route_id,shipment_id,pickup_request_id,position,stop_type,address,contact_name,contact_phone,status").in("route_id",rows.map(route=>route.id)).order("position");
     if(stopError)Alert.alert("Étapes de tournée",stopError.message);
     else setCourierRouteStops((stopRows??[]) as CourierRouteStop[]);
   },[session,role]);
@@ -196,7 +196,6 @@ export default function App() {
     try{
       const {error:stopError}=await supabase.from("delivery_route_stops").update({status:"completed"}).eq("id",stop.id);
       if(stopError)throw stopError;
-      const routeRow=courierRoutes.find(route=>route.id===stop.route_id);
       if(stop.contact_name&&stop.stop_type==="pickup"){
         const linkedShipment=shipments.find(item=>item.id===stop.shipment_id);
         if(linkedShipment){
