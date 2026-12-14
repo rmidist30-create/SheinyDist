@@ -4,6 +4,7 @@ import { jsPDF } from "jspdf";
 import { supabase } from "./lib/supabase";
 import ExpensesPanel from "./ExpensesPanel";
 import CouriersPanel from "./CouriersPanel";
+import OperationsPanel from "./OperationsPanel";
 
 type Customer = { id: string; full_name: string | null; phone: string | null };
 type Shipment = {
