@@ -11,6 +11,21 @@
     },
     "android": {
       "package": "ma.sheinydist.app"
-    }
+    },
+    "plugins": [
+      [
+        "expo-image-picker",
+        {
+          "cameraPermission": "SheinyDist utilise la caméra pour photographier les colis livrés.",
+          "photosPermission": "SheinyDist peut accéder aux photos pour joindre une preuve de livraison."
+        }
+      ],
+      [
+        "expo-location",
+        {
+          "locationWhenInUsePermission": "SheinyDist utilise votre position pendant la livraison pour enregistrer le lieu de remise du colis."
+        }
+      ]
+    ]
   }
 }
