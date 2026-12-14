@@ -62,8 +62,6 @@ export default function App() {
       .then(({ data, error }) => { if(error) Alert.alert("Profil",error.message); if (data) setRole(data.is_active ? data.role : "inactive"); });
   }, [session]);
 
-  if(role==="inactive") return <SafeAreaView style={styles.container}><Text style={styles.title}>Compte désactivé</Text><Text style={styles.muted}>Votre accès livreur est temporairement désactivé. Contactez l’administration SheinyDist.</Text><Pressable style={styles.button} onPress={()=>supabase.auth.signOut()}><Text style={styles.buttonText}>Se déconnecter</Text></Pressable></SafeAreaView>;
-
   const loadShipments=useCallback(async()=>{
     if(!session?.user?.id || role!=="courier") return;
     setRefreshing(true);
@@ -117,7 +115,7 @@ export default function App() {
     </View> : <View style={s.app}>
       <View style={s.top}><View><Text style={s.brandLeft}>SheinyDist</Text><Text style={s.sub}>Espace livreur</Text></View>
       <Pressable onPress={()=>supabase.auth.signOut()}><Text style={s.link}>Déconnexion</Text></Pressable></View>
-      {role==="courier" ? <>
+      {role==="inactive" ? <View style={s.card}><Text style={s.heading}>Compte désactivé</Text><Text style={s.info}>Votre accès livreur est temporairement désactivé. Contactez l’administration SheinyDist.</Text><Pressable style={s.button} onPress={()=>supabase.auth.signOut()}><Text style={s.buttonText}>Se déconnecter</Text></Pressable></View> : role==="courier" ? <>
         <View style={s.card}>
           <Text style={s.heading}>Déclarer une dépense</Text>
           <Text style={s.sub}>Chaque demande sera vérifiée par l'administration.</Text>
