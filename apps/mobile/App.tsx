@@ -195,14 +195,19 @@ export default function App() {
     if(!session?.user?.id)return;
     try{
       if(stop.shipment_id){
-        const {error}=await supabase.from("shipments").update({status:"picked_up"}).eq("id",stop.shipment_id).eq("assigned_courier_id",session.user.id);
+        const {data,error}=await supabase.from("shipments").update({status:"picked_up"}).eq("id",stop.shipment_id).eq("assigned_courier_id",session.user.id).select("id").maybeSingle();
         if(error)throw error;
+        if(!data)throw new Error("Ce colis n'est plus attribué à votre compte.");
+        const event=await supabase.from("shipment_events").insert({shipment_id:stop.shipment_id,actor_id:session.user.id,status:"picked_up",note:"Enlèvement confirmé depuis la tournée mobile."});
+        if(event.error)throw event.error;
       }else if(stop.pickup_request_id){
-        const {error}=await supabase.from("pickup_requests").update({status:"collected",updated_at:new Date().toISOString()}).eq("id",stop.pickup_request_id);
+        const {data,error}=await supabase.from("pickup_requests").update({status:"collected",updated_at:new Date().toISOString()}).eq("id",stop.pickup_request_id).select("id").maybeSingle();
         if(error)throw error;
+        if(!data)throw new Error("Cette demande de collecte n'est plus affectée à votre tournée.");
       }else throw new Error("Cette étape n'est reliée à aucune collecte.");
-      const {error:stopError}=await supabase.from("delivery_route_stops").update({status:"completed"}).eq("id",stop.id);
+      const {data:updatedStop,error:stopError}=await supabase.from("delivery_route_stops").update({status:"completed"}).eq("id",stop.id).select("id").maybeSingle();
       if(stopError)throw stopError;
+      if(!updatedStop)throw new Error("L'étape n'a pas pu être actualisée.");
       Alert.alert("Collecte confirmée","L'étape a été marquée comme effectuée.");
       await loadCourierRoutes();await loadShipments();
     }catch(e:any){Alert.alert("Mise à jour impossible",e?.message??"Réessayez.");}
