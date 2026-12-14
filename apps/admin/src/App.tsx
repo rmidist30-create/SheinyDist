@@ -2,6 +2,7 @@ import { useCallback, useEffect, useState } from "react";
 import type { FormEvent } from "react";
 import { jsPDF } from "jspdf";
 import { supabase } from "./lib/supabase";
+import ExpensesPanel from "./ExpensesPanel";
 
 type Customer = { id: string; full_name: string | null; phone: string | null };
 type Shipment = {
@@ -130,5 +131,6 @@ export default function App() {
   <section className="list-panel"><div className="list-toolbar"><h3>Liste des colis</h3><input className="search" placeholder="Rechercher un colis…" value={search} onChange={e=>setSearch(e.target.value)}/><button className="secondary" onClick={()=>void loadData()}>Actualiser</button></div>
   {loading?<p className="muted">Chargement…</p>:visible.length===0?<p className="muted empty">Aucun colis trouvé.</p>:<div className="table-wrap"><table><thead><tr><th>Suivi</th><th>Destinataire</th><th>Ville</th><th>Date</th><th>Statut</th><th>Actions</th></tr></thead><tbody>{visible.map(s=><tr key={s.id}><td><strong>{s.tracking_code}</strong></td><td>{s.recipient_name}<small>{s.recipient_phone}</small></td><td>{s.city}</td><td>{new Date(s.created_at).toLocaleDateString("fr-FR")}</td><td><select className="status-select" value={s.status} onChange={e=>void changeStatus(s,e.target.value)}>{statuses.map(([k,v])=><option key={k} value={k}>{v}</option>)}</select></td><td><div className="row-actions"><button className="print-button" onClick={()=>downloadDeliveryNotePdf(s)}>Télécharger le bon PDF</button><button className="danger" onClick={()=>void deleteShipment(s)}>Supprimer</button></div></td></tr>)}</tbody></table></div>}
   </section>
+  <ExpensesPanel />
  </main>;
 }
