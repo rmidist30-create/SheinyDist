@@ -10,6 +10,7 @@ import OperationsPanel from "./OperationsPanel";
 import CashPanel from "./CashPanel";
 import FinancePanel from "./FinancePanel";
 import ReturnsPanel from "./ReturnsPanel";
+import NotificationsPanel from "./NotificationsPanel";
 
 type Customer = { id: string; full_name: string | null; phone: string | null };
 type Shipment = {
@@ -159,6 +160,7 @@ export default function App() {
   <CashPanel />
   <OperationsPanel />
   <FinancePanel />
+  <NotificationsPanel />
   <ReturnsPanel />
  </main>;
 }
