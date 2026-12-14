@@ -58,9 +58,11 @@ export default function App() {
   }, []);
   useEffect(() => {
     if (!session?.user?.id) { setRole("customer"); setShipments([]); return; }
-    supabase.from("profiles").select("role").eq("id", session.user.id).single()
-      .then(({ data, error }) => { if(error) Alert.alert("Profil",error.message); if (data?.role) setRole(data.role); });
+    supabase.from("profiles").select("role,is_active").eq("id", session.user.id).single()
+      .then(({ data, error }) => { if(error) Alert.alert("Profil",error.message); if (data) setRole(data.is_active ? data.role : "inactive"); });
   }, [session]);
+
+  if(role==="inactive") return <SafeAreaView style={styles.container}><Text style={styles.title}>Compte désactivé</Text><Text style={styles.muted}>Votre accès livreur est temporairement désactivé. Contactez l’administration SheinyDist.</Text><Pressable style={styles.button} onPress={()=>supabase.auth.signOut()}><Text style={styles.buttonText}>Se déconnecter</Text></Pressable></SafeAreaView>;
 
   const loadShipments=useCallback(async()=>{
     if(!session?.user?.id || role!=="courier") return;
