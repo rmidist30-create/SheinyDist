@@ -84,6 +84,10 @@ export default function App() {
   const [showScanner,setShowScanner]=useState(false);
   const [scanLocked,setScanLocked]=useState(false);
   const [scanResult,setScanResult]=useState<Shipment|null>(null);
+  const [trackingCode,setTrackingCode]=useState("");
+  const [trackingShipment,setTrackingShipment]=useState<Shipment|null>(null);
+  const [trackingEvents,setTrackingEvents]=useState<any[]>([]);
+  const [trackingBusy,setTrackingBusy]=useState(false);
   const [cameraPermission,requestCameraPermission]=useCameraPermissions();
 
 
@@ -153,6 +157,27 @@ export default function App() {
     if(!row){Alert.alert("Colis introuvable","Aucun colis attribué à votre compte ne correspond au code "+code+".");return;}
     setScanResult(row as Shipment);
   };
+  const searchCustomerShipment=async()=>{
+    const code=trackingCode.trim().toUpperCase();
+    if(!code){Alert.alert("Référence requise","Saisissez le numéro de suivi de votre colis.");return;}
+    if(!session?.user?.id)return;
+    setTrackingBusy(true);setTrackingShipment(null);setTrackingEvents([]);
+    const {data,error}=await supabase.from("shipments")
+      .select("id,tracking_code,assigned_courier_id,sender_name,sender_phone,pickup_address,recipient_name,recipient_phone,delivery_address,city,description,cod_amount,delivery_fee,status,created_at")
+      .eq("tracking_code",code).eq("customer_id",session.user.id).maybeSingle();
+    if(error){Alert.alert("Suivi impossible",error.message);}
+    else if(!data){Alert.alert("Colis introuvable","Vérifiez le numéro. Seuls les colis associés à votre compte client sont consultables.");}
+    else{
+      setTrackingShipment(data as Shipment);
+      const {data:events,error:eventError}=await supabase.from("shipment_events")
+        .select("status,note,location_text,created_at").eq("shipment_id",data.id)
+        .order("created_at",{ascending:false}).limit(8);
+      if(eventError)Alert.alert("Historique",eventError.message);
+      else setTrackingEvents(events??[]);
+    }
+    setTrackingBusy(false);
+  };
+
   const openDeliveryProof=(shipment:Shipment)=>{
     setProofShipment(shipment);setProofRecipient(shipment.recipient_name??"");setProofNote("");
     setProofPhoto(null);setProofSignature([]);setProofGps(null);setCashCollected(false);
@@ -322,7 +347,7 @@ export default function App() {
       <Pressable style={s.button} onPress={login}><Text style={s.buttonText}>Se connecter</Text></Pressable>
       <Pressable onPress={signup}><Text style={s.link}>Créer un compte client</Text></Pressable>
     </View> : <View style={s.app}>
-      <View style={s.top}><View><Text style={s.brandLeft}>SheinyDist</Text><Text style={s.sub}>Espace livreur</Text></View>
+      <View style={s.top}><View><Text style={s.brandLeft}>SheinyDist</Text><Text style={s.sub}>{role==="courier"?"Espace livreur":role==="customer"?"Espace client":"Application"}</Text></View>
       <Pressable onPress={()=>supabase.auth.signOut()}><Text style={s.link}>Déconnexion</Text></Pressable></View>
       {role==="inactive" ? <View style={s.card}><Text style={s.heading}>Compte désactivé</Text><Text style={s.info}>Votre accès livreur est temporairement désactivé. Contactez l’administration SheinyDist.</Text><Pressable style={s.button} onPress={()=>supabase.auth.signOut()}><Text style={s.buttonText}>Se déconnecter</Text></Pressable></View> : role==="courier" ? <>
         <View style={s.card}>
@@ -392,7 +417,27 @@ export default function App() {
             </Pressable>
           </View>)}
         </ScrollView>
-      </> : <View style={s.card}><Text style={s.heading}>Espace livreur</Text><Text style={s.info}>Ce compte n'a pas le rôle livreur. Connectez-vous avec un compte livreur pour voir les colis attribués.</Text></View>}
+      </> : role==="customer" ? <>
+        <View style={s.card}>
+          <Text style={s.heading}>Suivre mon colis</Text>
+          <Text style={s.sub}>Saisissez le numéro de suivi communiqué lors de l'expédition.</Text>
+          <TextInput style={s.input} placeholder="Ex. SH-XXXXXXXX" autoCapitalize="characters" value={trackingCode} onChangeText={setTrackingCode}/>
+          <Pressable style={s.button} disabled={trackingBusy} onPress={()=>void searchCustomerShipment()}><Text style={s.buttonText}>{trackingBusy?"Recherche…":"Rechercher mon colis"}</Text></Pressable>
+        </View>
+        {trackingShipment&&<View style={s.shipment}>
+          <Text style={s.tracking}>{trackingShipment.tracking_code}</Text>
+          <Text style={s.recipient}>{trackingShipment.recipient_name}</Text>
+          <Text style={s.detail}>{trackingShipment.city} · {trackingShipment.delivery_address}</Text>
+          <Text style={s.status}>Statut actuel : {statuses[trackingShipment.status]??trackingShipment.status}</Text>
+          <Text style={s.detail}>Date de création : {new Date(trackingShipment.created_at).toLocaleDateString("fr-FR")}</Text>
+          <Text style={s.subheading}>Historique du colis</Text>
+          {trackingEvents.length===0?<Text style={s.empty}>Aucun événement enregistré pour le moment.</Text>:trackingEvents.map((event,index)=><View key={index} style={s.expenseItem}>
+            <Text style={s.recipient}>{statuses[event.status]??event.status}</Text>
+            <Text style={s.detail}>{new Date(event.created_at).toLocaleString("fr-FR")}</Text>
+            {!!event.note&&<Text style={s.detail}>{event.note}</Text>}
+          </View>)}
+        </View>}
+      </> : <View style={s.card}><Text style={s.heading}>Accès non disponible</Text><Text style={s.info}>Ce compte ne dispose pas d'un rôle autorisé pour cet espace.</Text></View>}
     </View>}
 
       {showScanner&&<View style={s.scannerOverlay}>
