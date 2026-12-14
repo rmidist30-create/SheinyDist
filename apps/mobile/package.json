@@ -20,7 +20,8 @@
     "expo-sharing": "~14.0.8",
     "expo-image-picker": "~17.0.8",
     "expo-location": "~19.0.8",
-    "react-native-svg": "15.12.1"
+    "react-native-svg": "15.12.1",
+    "expo-camera": "~17.0.10"
   },
   "devDependencies": {
     "@types/react": "~19.1.10",
