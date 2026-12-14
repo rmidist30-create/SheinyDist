@@ -17,7 +17,10 @@
     "react-native": "0.81.4",
     "react-native-url-polyfill": "^2.0.0",
     "expo-print": "~15.0.8",
-    "expo-sharing": "~14.0.8"
+    "expo-sharing": "~14.0.8",
+    "expo-image-picker": "~17.0.8",
+    "expo-location": "~19.0.8",
+    "react-native-svg": "15.12.1"
   },
   "devDependencies": {
     "@types/react": "~19.1.10",
