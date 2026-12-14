@@ -117,5 +117,4 @@ export default function FinancePanel(){
   </section>
   <p className="muted finance-note">La confirmation d'un encaissement COD enregistre le paiement du client. La remise du liquide par le livreur à la caisse est suivie séparément ci-dessus.</p>
  </section>;
- </section>;
 }
