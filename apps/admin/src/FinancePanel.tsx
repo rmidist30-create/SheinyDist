@@ -7,11 +7,13 @@ type Shipment = {
 };
 type Payment = { id:string; shipment_id:string; amount:number; status:string; payment_method:string|null; paid_at:string|null };
 type Courier = { id:string; full_name:string|null };
+type Remittance = { id:string; courier_id:string; amount:number; status:string; reference:string|null; notes:string|null; rejection_reason:string|null; submitted_at:string; received_at:string|null };
 
 export default function FinancePanel(){
  const [shipments,setShipments]=useState<Shipment[]>([]);
  const [payments,setPayments]=useState<Payment[]>([]);
  const [couriers,setCouriers]=useState<Courier[]>([]);
+ const [remittances,setRemittances]=useState<Remittance[]>([]);
  const [loading,setLoading]=useState(false);
  const [busyId,setBusyId]=useState("");
  const [error,setError]=useState("");
@@ -20,14 +22,16 @@ export default function FinancePanel(){
 
  const load=useCallback(async()=>{
   setLoading(true);setError("");
-  const [s,p,c]=await Promise.all([
+  const [s,p,c,r]=await Promise.all([
    supabase.from("shipments").select("id,tracking_code,recipient_name,recipient_phone,assigned_courier_id,cod_amount,delivery_fee,status").gt("cod_amount",0).order("created_at",{ascending:false}),
    supabase.from("payments").select("id,shipment_id,amount,status,payment_method,paid_at").order("created_at",{ascending:false}),
-   supabase.from("profiles").select("id,full_name").eq("role","courier")
+   supabase.from("profiles").select("id,full_name").eq("role","courier"),
+   supabase.from("courier_remittances").select("id,courier_id,amount,status,reference,notes,rejection_reason,submitted_at,received_at").order("submitted_at",{ascending:false})
   ]);
   if(s.error)setError(s.error.message);else setShipments((s.data??[]) as Shipment[]);
   if(p.error)setError(current=>current||p.error.message);else setPayments((p.data??[]) as Payment[]);
   if(c.error)setError(current=>current||c.error.message);else setCouriers((c.data??[]) as Courier[]);
+  if(r.error)setError(current=>current||r.error.message);else setRemittances((r.data??[]) as Remittance[]);
   setLoading(false);
  },[]);
  useEffect(()=>{void load();},[load]);
@@ -44,6 +48,25 @@ export default function FinancePanel(){
  const totalCollected=collected.reduce((sum,row)=>sum+Number(row.payment?.amount||0),0);
  const totalFees=shipments.reduce((sum,row)=>sum+Number(row.delivery_fee||0),0);
  const visible=rows.filter(row=>filter==="all"||(filter==="to_collect"?row.payment?.status!=="paid":row.payment?.status==="paid"));
+
+
+ const reviewRemittance=async(row:Remittance,next:"confirmed"|"rejected")=>{
+  let rejection_reason:string|null=null;
+  if(next==="rejected"){
+   rejection_reason=window.prompt("Motif du refus de cette remise :")?.trim()||null;
+   if(!rejection_reason)return;
+  }else if(!window.confirm("Confirmer la réception de "+Number(row.amount).toFixed(2)+" MAD ?"))return;
+  setBusyId(row.id);setError("");setMessage("");
+  const {data}=await supabase.auth.getUser();
+  const now=new Date().toISOString();
+  const payload=next==="confirmed"
+   ?{status:next,received_at:now,received_by:data.user?.id??null,rejection_reason:null,updated_at:now}
+   :{status:next,received_at:null,received_by:data.user?.id??null,rejection_reason,updated_at:now};
+  const {error}=await supabase.from("courier_remittances").update(payload).eq("id",row.id);
+  if(error)setError("Mise à jour de la remise impossible : "+error.message);
+  else {setMessage(next==="confirmed"?"Remise confirmée.":"Remise refusée.");await load();}
+  setBusyId("");
+ };
 
  const confirmCollection=async(shipment:Shipment)=>{
   setBusyId(shipment.id);setError("");setMessage("");
@@ -78,6 +101,21 @@ export default function FinancePanel(){
      <td>{payment?.status==="paid"?<span className="muted">Confirmé</span>:<button disabled={busyId===shipment.id} onClick={()=>void confirmCollection(shipment)}>{busyId===shipment.id?"Enregistrement…":"Confirmer l'encaissement"}</button>}</td>
     </tr>)}
    </tbody></table></div>}
-  <p className="muted finance-note">Cette action enregistre un paiement en espèces à la livraison. Elle ne confirme pas encore la remise de l'argent du livreur à la caisse.</p>
+  <section className="operation-block">
+   <h3>Remises des livreurs à la caisse</h3>
+   <p className="muted">Vérifiez les montants déclarés par les livreurs puis confirmez leur réception.</p>
+   {remittances.length===0?<p className="muted empty">Aucune remise déclarée.</p>:<div className="table-wrap"><table><thead><tr><th>Livreur</th><th>Montant remis</th><th>Date déclaration</th><th>Référence / remarque</th><th>État</th><th>Actions</th></tr></thead><tbody>
+    {remittances.map(row=><tr key={row.id}>
+     <td>{couriers.find(c=>c.id===row.courier_id)?.full_name||"Livreur"}</td>
+     <td><strong>{Number(row.amount).toFixed(2)} MAD</strong></td>
+     <td>{new Date(row.submitted_at).toLocaleString("fr-FR")}</td>
+     <td>{row.reference||"—"}{row.notes&&<small>{row.notes}</small>}{row.rejection_reason&&<small className="error">{row.rejection_reason}</small>}</td>
+     <td><span className={"pickup-state "+(row.status==="confirmed"?"collected":row.status)}>{row.status==="confirmed"?"Confirmée":row.status==="rejected"?"Refusée":"En attente"}</span></td>
+     <td>{row.status==="pending"?<div className="row-actions"><button disabled={busyId===row.id} onClick={()=>void reviewRemittance(row,"confirmed")}>Confirmer</button><button className="danger" disabled={busyId===row.id} onClick={()=>void reviewRemittance(row,"rejected")}>Refuser</button></div>:<span className="muted">Traitée</span>}</td>
+    </tr>)}
+   </tbody></table></div>}
+  </section>
+  <p className="muted finance-note">La confirmation d'un encaissement COD enregistre le paiement du client. La remise du liquide par le livreur à la caisse est suivie séparément ci-dessus.</p>
+ </section>;
  </section>;
 }
