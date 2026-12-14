@@ -1,5 +1,5 @@
 import React, { useCallback, useEffect, useState } from "react";
-import { ActivityIndicator, Alert, Image, PanResponder, Pressable, SafeAreaView, ScrollView, StyleSheet, Text, TextInput, View } from "react-native";
+import { ActivityIndicator, Alert, Image, Linking, PanResponder, Pressable, SafeAreaView, ScrollView, StyleSheet, Text, TextInput, View } from "react-native";
 import Svg, { Path } from "react-native-svg";
 import * as ImagePicker from "expo-image-picker";
 import * as Location from "expo-location";
@@ -15,6 +15,8 @@ type Shipment = {
   city: string; description: string | null; cod_amount: number;
   delivery_fee: number; status: string; created_at: string;
 };
+type CourierRoute = { id:string; name:string; route_date:string; status:string; start_address:string|null };
+type CourierRouteStop = { id:string; route_id:string; position:number; stop_type:string; address:string; contact_name:string|null; contact_phone:string|null; status:string };
 const statuses: Record<string,string> = {
   created:"Créé", pickup_scheduled:"Collecte programmée", picked_up:"Enlevé",
   at_depot:"Au dépôt", out_for_delivery:"En livraison", delivered:"Livré",
@@ -63,6 +65,8 @@ export default function App() {
   const [role, setRole] = useState("customer");
   const [loading, setLoading] = useState(true);
   const [shipments,setShipments]=useState<Shipment[]>([]);
+  const [courierRoutes,setCourierRoutes]=useState<CourierRoute[]>([]);
+  const [courierRouteStops,setCourierRouteStops]=useState<CourierRouteStop[]>([]);
   const [refreshing,setRefreshing]=useState(false);
   const [pdfBusy,setPdfBusy]=useState<string|null>(null);
   const [expenseAmount,setExpenseAmount]=useState("");
@@ -174,7 +178,29 @@ export default function App() {
     else setShipments((data??[]) as Shipment[]);
     setRefreshing(false);
   },[session,role]);
+
+  const loadCourierRoutes=useCallback(async()=>{
+    if(!session?.user?.id||role!=="courier"){setCourierRoutes([]);setCourierRouteStops([]);return;}
+    const {data,error}=await supabase.from("delivery_routes").select("id,name,route_date,status,start_address").eq("courier_id",session.user.id).in("status",["planned","in_progress"]).order("route_date");
+    if(error){Alert.alert("Tournées",error.message);return;}
+    const rows=(data??[]) as CourierRoute[];setCourierRoutes(rows);
+    if(rows.length===0){setCourierRouteStops([]);return;}
+    const {data:stopRows,error:stopError}=await supabase.from("delivery_route_stops").select("id,route_id,position,stop_type,address,contact_name,contact_phone,status").in("route_id",rows.map(route=>route.id)).order("position");
+    if(stopError)Alert.alert("Étapes de tournée",stopError.message);
+    else setCourierRouteStops((stopRows??[]) as CourierRouteStop[]);
+  },[session,role]);
+  const openCourierRoute=async(route:CourierRoute)=>{
+    const ordered=courierRouteStops.filter(stop=>stop.route_id===route.id).sort((a,b)=>a.position-b.position);
+    if(ordered.length===0)return;
+    const origin=route.start_address||ordered[0].address;
+    const destination=ordered[ordered.length-1].address;
+    const middle=ordered.slice(route.start_address?0:1,-1).map(stop=>stop.address);
+    const url="https://www.google.com/maps/dir/?api=1&origin="+encodeURIComponent(origin)+"&destination="+encodeURIComponent(destination)+(middle.length?"&waypoints="+encodeURIComponent(middle.join("|")):"")+"&travelmode=driving";
+    try{await Linking.openURL(url);}catch(e:any){Alert.alert("Navigation",e?.message??"Impossible d'ouvrir la navigation.");}
+  };
+
   useEffect(()=>{void loadShipments();},[loadShipments]);
+  useEffect(()=>{void loadCourierRoutes();},[loadCourierRoutes]);
   useEffect(()=>{void loadExpenses();},[loadExpenses]);
 
   const login = async () => { const { error } = await supabase.auth.signInWithPassword({ email: email.trim(), password }); if (error) Alert.alert("Connexion impossible", error.message); };
@@ -237,6 +263,22 @@ export default function App() {
             {!!expense.rejection_reason&&<Text style={s.expenseRejected}>Motif du refus : {expense.rejection_reason}</Text>}
           </View>)}
         </ScrollView>
+
+        <View style={s.headingRow}><Text style={s.heading}>Ma tournée</Text><Pressable onPress={()=>void loadCourierRoutes()}><Text style={s.link}>Actualiser</Text></Pressable></View>
+        {courierRoutes.length===0?<Text style={s.empty}>Aucune tournée active ne vous est attribuée.</Text>:courierRoutes.map(route=>{
+          const routeStops=courierRouteStops.filter(stop=>stop.route_id===route.id).sort((a,b)=>a.position-b.position);
+          return <View key={route.id} style={s.routeCard}>
+            <Text style={s.recipient}>{route.name}</Text>
+            <Text style={s.detail}>{new Date(route.route_date+"T12:00:00").toLocaleDateString("fr-FR")} · {route.status==="in_progress"?"En cours":"Planifiée"}</Text>
+            {routeStops.map(stop=><View key={stop.id} style={s.routeStop}>
+              <Text style={s.routeStopTitle}>{stop.position}. {stop.stop_type==="pickup"?"Collecte / enlèvement":"Livraison"} · {stop.contact_name||"Contact"}</Text>
+              <Text style={s.detail}>{stop.address}</Text>
+              {!!stop.contact_phone&&<Text style={s.detail}>{stop.contact_phone}</Text>}
+              <Text style={s.routeStopState}>{stop.status==="completed"?"Terminé":stop.status==="skipped"?"Ignoré":"À faire"}</Text>
+            </View>)}
+            <Pressable style={s.button} onPress={()=>void openCourierRoute(route)}><Text style={s.buttonText}>Ouvrir la navigation</Text></Pressable>
+          </View>;
+        })}
         <View style={s.headingRow}><Text style={s.heading}>Mes colis</Text><Pressable onPress={()=>void loadShipments()}><Text style={s.link}>{refreshing?"Actualisation…":"Actualiser"}</Text></Pressable></View>
         <ScrollView contentContainerStyle={s.list}>
           {shipments.length===0?<Text style={s.empty}>Aucun colis ne vous est attribué pour le moment.</Text>:shipments.map(item=><View key={item.id} style={s.shipment}>
@@ -287,6 +329,10 @@ const s = StyleSheet.create({
  list:{gap:12,paddingBottom:30},shipment:{backgroundColor:"#fff",padding:16,borderRadius:14,gap:6},tracking:{fontSize:12,fontWeight:"800",color:"#16794b"},
  recipient:{fontSize:17,fontWeight:"700",color:"#17231d"},detail:{fontSize:13,color:"#475569"},status:{fontSize:12,fontWeight:"700",color:"#16794b",marginTop:4},
  categoryWrap:{flexDirection:"row",flexWrap:"wrap",gap:7},categoryChip:{borderWidth:1,borderColor:"#d7e2da",borderRadius:18,paddingVertical:7,paddingHorizontal:10},categoryChipActive:{backgroundColor:"#e8f6ed",borderColor:"#16794b"},categoryText:{fontSize:12,color:"#475569",fontWeight:"600"},categoryTextActive:{color:"#16794b"},expenseItem:{backgroundColor:"#fff",padding:13,borderRadius:12,gap:4},expenseRejected:{fontSize:12,color:"#b42318"},
+ routeCard:{backgroundColor:"#fff",padding:15,borderRadius:14,gap:8,marginBottom:12},
+ routeStop:{paddingVertical:8,borderTopWidth:1,borderTopColor:"#edf1ee",gap:3},
+ routeStopTitle:{fontSize:13,fontWeight:"700",color:"#17231d"},
+ routeStopState:{fontSize:11,fontWeight:"700",color:"#16794b"},
  signaturePad:{height:140,borderWidth:1,borderColor:"#aab8ad",borderRadius:10,backgroundColor:"#fff",overflow:"hidden",justifyContent:"center"},
  signatureHint:{position:"absolute",alignSelf:"center",color:"#94a39a"},
  modalOverlay:{position:"absolute",top:0,left:0,right:0,bottom:0,backgroundColor:"rgba(0,0,0,0.48)",justifyContent:"center",padding:10,zIndex:10},
