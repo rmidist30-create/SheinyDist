@@ -111,6 +111,30 @@ export default function OperationsPanel(){
   setBusy(false);
  };
 
+
+ const moveStop=async(routeId:string,stopId:string,direction:-1|1)=>{
+  const ordered=[...(stopsByRoute[routeId]??[])].sort((a,b)=>a.position-b.position);
+  const index=ordered.findIndex(stop=>stop.id===stopId), next=index+direction;
+  if(index<0||next<0||next>=ordered.length)return;
+  setBusy(true);setError("");setMessage("");
+  const swapped=[...ordered];
+  [swapped[index],swapped[next]]=[swapped[next],swapped[index]];
+  try{
+   for(const stop of ordered){
+    const {error}=await supabase.from("delivery_route_stops").update({position:stop.position+10000}).eq("id",stop.id);
+    if(error)throw error;
+   }
+   for(let i=0;i<swapped.length;i++){
+    const {error}=await supabase.from("delivery_route_stops").update({position:i+1}).eq("id",swapped[i].id);
+    if(error)throw error;
+   }
+   setMessage("Ordre des arrêts mis à jour.");await load();
+  }catch(e:any){
+   setError("Réorganisation impossible : "+(e?.message??"erreur inconnue")+". Actualisez la tournée avant de continuer.");
+   await load();
+  }finally{setBusy(false);}
+ };
+
  const setRouteStatus=async(route:Route,status:string)=>{
   setBusy(true);const {error}=await supabase.from("delivery_routes").update({status,updated_at:new Date().toISOString()}).eq("id",route.id);
   if(error)setError(error.message);else await load();setBusy(false);
@@ -152,7 +176,7 @@ export default function OperationsPanel(){
     const courier=couriers.find(c=>c.id===route.courier_id);
     return <article className="route-card" key={route.id}>
      <div className="route-card-head"><div><h4>{route.name}</h4><p className="muted">{new Date(route.route_date+"T12:00:00").toLocaleDateString("fr-FR")} · {courier?.full_name||"Livreur assigné"}</p></div><span className={"route-state "+route.status}>{routeStatusLabel[route.status]??route.status}</span></div>
-     <ol className="route-stops">{routeStops.map(stop=><li key={stop.id}><div><strong>{stop.stop_type==="pickup"?"Collecte / enlèvement":"Livraison"} — {stop.contact_name||"Contact"}</strong><small>{stop.address} {stop.contact_phone?"· "+stop.contact_phone:""}</small></div><select value={stop.status} disabled={busy} onChange={e=>void setStopStatus(stop,e.target.value)}><option value="pending">À faire</option><option value="completed">Terminé</option><option value="skipped">Ignoré</option></select></li>)}</ol>
+     <ol className="route-stops">{routeStops.map(stop=><li key={stop.id}><div className="stop-description"><strong>{stop.position}. {stop.stop_type==="pickup"?"Collecte / enlèvement":"Livraison"} — {stop.contact_name||"Contact"}</strong><small>{stop.address} {stop.contact_phone?"· "+stop.contact_phone:""}</small></div><div className="stop-controls"><div className="stop-order"><button type="button" className="secondary" title="Monter cet arrêt" disabled={busy||routeStops[0]?.id===stop.id} onClick={()=>void moveStop(route.id,stop.id,-1)}>↑</button><button type="button" className="secondary" title="Descendre cet arrêt" disabled={busy||routeStops[routeStops.length-1]?.id===stop.id} onClick={()=>void moveStop(route.id,stop.id,1)}>↓</button></div><select value={stop.status} disabled={busy} onChange={e=>void setStopStatus(stop,e.target.value)}><option value="pending">À faire</option><option value="completed">Terminé</option><option value="skipped">Ignoré</option></select></div></li>)}</ol>
      <div className="row-actions route-actions"><button onClick={()=>openMaps(route)} disabled={!routeStops.length}>Ouvrir l'itinéraire</button><button className="secondary" disabled={busy} onClick={()=>void setRouteStatus(route,"in_progress")}>Démarrer</button><button className="secondary" disabled={busy} onClick={()=>void setRouteStatus(route,"completed")}>Terminer</button></div>
     </article>;
    })}
