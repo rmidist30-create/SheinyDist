@@ -302,6 +302,20 @@ export default function App() {
             <Pressable style={s.button} onPress={()=>void openCourierRoute(route)}><Text style={s.buttonText}>Ouvrir la navigation</Text></Pressable>
           </View>;
         })}
+        <View style={s.headingRow}><Text style={s.heading}>Mes tournées</Text><Pressable onPress={()=>void loadCourierRoutes()}><Text style={s.link}>Actualiser</Text></Pressable></View>
+        {courierRoutes.length===0?<Text style={s.empty}>Aucune tournée active ne vous est attribuée.</Text>:courierRoutes.map(route=>{
+          const routeStops=courierRouteStops.filter(stop=>stop.route_id===route.id).sort((a,b)=>a.position-b.position);
+          const done=routeStops.filter(stop=>stop.status==="completed").length;
+          return <View key={route.id} style={s.routeCard}>
+            <View style={s.routeHeader}><View style={{flex:1}}><Text style={s.routeTitle}>{route.name}</Text><Text style={s.detail}>{new Date(route.route_date+"T12:00:00").toLocaleDateString("fr-FR")} · {done}/{routeStops.length} arrêts terminés</Text></View><Text style={s.routeStatus}>{route.status==="in_progress"?"En cours":"Planifiée"}</Text></View>
+            {routeStops.map(stop=><View key={stop.id} style={s.routeStop}>
+              <View style={s.routeStopNumber}><Text style={s.routeStopNumberText}>{stop.position}</Text></View>
+              <View style={{flex:1,gap:3}}><Text style={s.routeStopTitle}>{stop.stop_type==="pickup"?"Collecte / enlèvement":"Livraison"} · {stop.contact_name||"Contact"}</Text><Text style={s.detail}>{stop.address}</Text>{!!stop.contact_phone&&<Text style={s.detail}>{stop.contact_phone}</Text>}</View>
+              <Text style={[s.routeStopState,stop.status==="completed"&&s.routeStopDone]}>{stop.status==="completed"?"Terminé":stop.status==="skipped"?"Ignoré":"À faire"}</Text>
+            </View>)}
+            <Pressable style={s.button} disabled={routeStops.length===0} onPress={()=>void openCourierRoute(route)}><Text style={s.buttonText}>Ouvrir la navigation Google Maps</Text></Pressable>
+          </View>;
+        })}
         <View style={s.headingRow}><Text style={s.heading}>Mes colis</Text><Pressable onPress={()=>void loadShipments()}><Text style={s.link}>{refreshing?"Actualisation…":"Actualiser"}</Text></Pressable></View>
         <ScrollView contentContainerStyle={s.list}>
           {shipments.length===0?<Text style={s.empty}>Aucun colis ne vous est attribué pour le moment.</Text>:shipments.map(item=><View key={item.id} style={s.shipment}>
@@ -358,6 +372,16 @@ const s = StyleSheet.create({
  routeStop:{paddingVertical:8,borderTopWidth:1,borderTopColor:"#edf1ee",gap:3},
  routeStopTitle:{fontSize:13,fontWeight:"700",color:"#17231d"},
  routeStopState:{fontSize:11,fontWeight:"700",color:"#16794b"},
+ routeCard:{backgroundColor:"#fff",padding:16,borderRadius:14,gap:10,marginBottom:12},
+ routeHeader:{flexDirection:"row",alignItems:"center",justifyContent:"space-between",gap:10},
+ routeTitle:{fontSize:17,fontWeight:"800",color:"#17231d"},
+ routeStatus:{fontSize:11,fontWeight:"700",color:"#16794b",backgroundColor:"#e8f6ed",paddingVertical:5,paddingHorizontal:8,borderRadius:14},
+ routeStop:{flexDirection:"row",alignItems:"center",gap:9,borderTopWidth:1,borderTopColor:"#edf1ee",paddingVertical:10},
+ routeStopNumber:{width:25,height:25,borderRadius:13,backgroundColor:"#e8f6ed",alignItems:"center",justifyContent:"center"},
+ routeStopNumberText:{fontSize:12,fontWeight:"800",color:"#16794b"},
+ routeStopTitle:{fontSize:13,fontWeight:"700",color:"#17231d"},
+ routeStopState:{fontSize:11,color:"#805b12",fontWeight:"700"},
+ routeStopDone:{color:"#16794b"},
  signaturePad:{height:140,borderWidth:1,borderColor:"#aab8ad",borderRadius:10,backgroundColor:"#fff",overflow:"hidden",justifyContent:"center"},
  signatureHint:{position:"absolute",alignSelf:"center",color:"#94a39a"},
  modalOverlay:{position:"absolute",top:0,left:0,right:0,bottom:0,backgroundColor:"rgba(0,0,0,0.48)",justifyContent:"center",padding:10,zIndex:10},
