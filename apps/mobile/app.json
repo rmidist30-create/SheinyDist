@@ -11,6 +11,36 @@
     },
     "android": {
       "package": "ma.sheinydist.app"
-    }
+    },
+    "plugins": [
+      [
+        "expo-image-picker",
+        {
+          "cameraPermission": "SheinyDist utilise la caméra pour photographier les colis livrés et scanner leurs codes.",
+          "photosPermission": "SheinyDist peut accéder aux photos pour joindre une preuve de livraison."
+        }
+      ],
+      [
+        "expo-location",
+        {
+          "locationWhenInUsePermission": "SheinyDist utilise votre position pendant la livraison pour enregistrer le lieu de remise du colis."
+        }
+      ],
+      [
+        "expo-camera",
+        {
+          "cameraPermission": "SheinyDist utilise la caméra pour scanner les codes des colis.",
+          "microphonePermission": "SheinyDist n'utilise pas le microphone.",
+          "recordAudioAndroid": false
+        }
+      ],
+      [
+        "expo-notifications",
+        {
+          "defaultChannel": "default",
+          "enableBackgroundRemoteNotifications": false
+        }
+      ]
+    ]
   }
 }
